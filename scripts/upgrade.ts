@@ -105,6 +105,15 @@ async function main(): Promise<void> {
   }
   if (targets.length === 0) targets.push(...CONTRACTS.map((c) => c.key));
 
+  // The record says which protocol the deployment runs on, and the dApp shows
+  // it. A network upgrade since the last deploy would leave that figure stale,
+  // so it is refreshed whenever the contracts are.
+  try {
+    d.protocolVersion = (await server().getVersionInfo()).protocolVersion;
+  } catch {
+    console.warn('  could not read the protocol version from RPC; the recorded one is kept');
+  }
+
   console.log('Building contracts first, so the hash below is of the code in this tree...');
   buildContracts();
   const commit = sourceCommit();
