@@ -507,6 +507,24 @@ testnet keys on a workstation; a mainnet deployment signs from hardware. CI
 holds no secrets and touches no network — see
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
+## Team and authorship
+
+This repository belongs to the
+[sabaiprotocol](https://github.com/sabaiprotocol) GitHub organization of Sabai
+Ecoverse Pte. Ltd. (Singapore), which holds the copyright under the MIT license
+below.
+
+| Person | Role at Sabai Ecoverse | Contribution |
+| --- | --- | --- |
+| Dmytro Kuts · [@dmytro-kuts](https://github.com/dmytro-kuts) | CTO | Author of every commit in this repository: the five Soroban contracts and the shared `sabai-access` library, the 155 contract unit tests, the deploy, drill and verification scripts, the generated TypeScript bindings, CI, the web dApp and the documentation |
+
+The proof of concept was developed before this repository was published and was
+added on 5 August 2026 as a single commit,
+[`7b3cb98`](https://github.com/sabaiprotocol/sabai-stellar/commit/7b3cb9880ad1a01b5bac0e87371e76478078e936).
+The two commits before it only add `.gitignore` entries; every change since then
+is a separate commit. Contributors are listed in
+[CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE) — that covers the code in this repository.
