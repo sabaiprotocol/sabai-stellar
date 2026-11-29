@@ -5,7 +5,7 @@
 # something if the compiler is the same. Without this file the check quietly
 # degrades into "the bytes I happened to produce today".
 [toolchain]
-channel = "1.97.1"
+channel = "1.100.1"
 targets = ["wasm32v1-none"]
 profile = "minimal"
 components = ["rustfmt", "clippy"]

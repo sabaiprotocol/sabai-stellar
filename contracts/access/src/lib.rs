@@ -38,8 +38,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contracterror, contractevent, panic_with_error, symbol_short, Address, BytesN, Env, IntoVal,
-    Symbol, Val,
+    contracterror, contractevent, panic_with_error, symbol_short, Address, BytesN,
+    ContractExecutable, Env, IntoVal, Symbol, Val,
 };
 
 /// ~24h worth of ledgers at a 5s close time.
@@ -246,7 +246,7 @@ pub fn accept_admin(env: &Env) {
 pub fn upgrade(env: &Env, new_wasm_hash: BytesN<32>) {
     require_admin(env);
     env.deployer()
-        .update_current_contract_wasm(new_wasm_hash.clone());
+        .update_current_contract(ContractExecutable::Wasm(new_wasm_hash.clone()));
     extend_instance_ttl(env);
     Upgraded {
         wasm_hash: new_wasm_hash,

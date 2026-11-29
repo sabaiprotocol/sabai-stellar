@@ -17,7 +17,7 @@ license = "MIT"
 repository = "https://github.com/sabaiprotocol/sabai-stellar"
 
 [workspace.dependencies]
-soroban-sdk = "27.0.2"
+soroban-sdk = "30.0.0"
 sabai-access = { path = "access" }
 sabai-interfaces = { path = "interfaces" }
 
