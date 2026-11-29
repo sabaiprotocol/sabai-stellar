@@ -1,0 +1,19 @@
+# https://editorconfig.org - what an editor should do before Biome or rustfmt
+# ever sees the file. Biome (biome.json) and rustfmt remain the authority.
+root = true
+
+[*]
+# utf-8 is without a byte-order mark; utf-8-bom is the variant with one.
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.rs]
+indent_size = 4
+
+# Two trailing spaces are a line break in Markdown.
+[*.md]
+trim_trailing_whitespace = false
