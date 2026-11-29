@@ -1,0 +1,35 @@
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: toRem(4);
+  border: 1px solid var(--border-primary);
+  border-radius: toRem(10);
+  overflow: hidden;
+
+  button {
+    appearance: none;
+    border: none;
+    background: var(--bg-gray-25);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-size: toRem(18);
+    line-height: 1;
+    padding: toRem(8) toRem(14);
+
+    &:hover:not(:disabled) {
+      background: var(--bg-gray-50);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.value {
+  min-width: toRem(44);
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

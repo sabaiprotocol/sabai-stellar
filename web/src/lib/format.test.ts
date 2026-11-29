@@ -5,10 +5,12 @@ import * as rewards from '@sabai/bindings-rewards';
 import * as shareToken from '@sabai/bindings-share-token';
 import { describe, expect, it } from 'vitest';
 import {
-  buybackQuote,
   CONTRACT_ERRORS,
+  clampAmount,
   formatAmount,
+  formatBps,
   formatXlm,
+  plural,
   shortAddress,
   stroopsToXlm,
   txErrorMessage,
@@ -99,30 +101,45 @@ describe('shortAddress', () => {
   });
 });
 
-describe('buybackQuote', () => {
-  // contracts/asset-sale/src/lib.rs `buyback_quote`:
-  //   amount * price * (10_000 - discount_bps) / 10_000, integer division.
+describe('formatBps', () => {
   it.each([
-    // price, shares, discount bps, expected payout
-    [1_000_000_000n, 1n, 500, 950_000_000n],
-    [1_000_000_000n, 7n, 500, 6_650_000_000n],
-    [1_000_000_000n, 1n, 0, 1_000_000_000n],
-    [1_000_000_000n, 1n, 3_000, 700_000_000n],
-    [1_000_000_000n, 1_000n, 500, 950_000_000_000n],
-  ])('price %d x %d shares at %d bps -> %d', (price, shares, bps, payout) => {
-    expect(buybackQuote(price, shares, bps)).toBe(payout);
+    [0, '0'],
+    [200, '2'],
+    [250, '2.5'],
+    [125, '1.25'],
+    [5, '0.05'],
+    [10_000, '100'],
+  ])('%d bps -> %s%%', (bps, text) => {
+    expect(formatBps(bps)).toBe(text);
+  });
+});
+
+describe('plural', () => {
+  it('agrees with numbers and bigints alike', () => {
+    expect(plural(1, 'share')).toBe('1 share');
+    expect(plural(1n, 'share')).toBe('1 share');
+    expect(plural(0, 'share')).toBe('0 shares');
+    expect(plural(3n, 'order')).toBe('3 orders');
+  });
+});
+
+describe('clampAmount', () => {
+  it('holds what was dialled inside 1..max', () => {
+    expect(clampAmount(5, 10)).toBe(5);
+    expect(clampAmount(12, 10)).toBe(10);
+    expect(clampAmount(0, 10)).toBe(1);
+    expect(clampAmount(-3, 10)).toBe(1);
   });
 
-  it('rounds down, as the contract does, so the pool is never short', () => {
-    // 3 * 1_000_000_001 = 3_000_000_003; * 9_500 = 28_500_000_028_500; / 10_000 = 2_850_000_002.85
-    expect(buybackQuote(1_000_000_001n, 3n, 500)).toBe(2_850_000_002n);
-    // 1 * 1 * 9_999 / 10_000 = 0.9999
-    expect(buybackQuote(1n, 1n, 1)).toBe(0n);
+  it('follows a maximum that shrank under the form', () => {
+    // The user dialled 7, then someone else bought most of the inventory:
+    // the form shows, quotes and signs for 2, not 7.
+    expect(clampAmount(7, 2)).toBe(2);
   });
 
-  it('applies the discount to the gross, not per share', () => {
-    // Per share this would be 3 * floor(0.95) = 0; the contract pays floor(2.85) = 2.
-    expect(buybackQuote(1n, 3n, 500)).toBe(2n);
+  it('is zero when there is nothing to choose from', () => {
+    expect(clampAmount(1, 0)).toBe(0);
+    expect(clampAmount(4, 0)).toBe(0);
   });
 });
 

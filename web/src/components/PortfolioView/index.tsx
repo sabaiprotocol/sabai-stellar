@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AssetDetailsModal } from '@/components/AssetDetailsModal';
 import { ImageGallery } from '@/components/ImageGallery';
 import { InfoGrid, type InfoGridItem } from '@/components/InfoGrid';
@@ -13,23 +13,13 @@ import { SellModal } from '@/components/SellModal';
 import { TabPanel, TabsNav } from '@/components/TabsNav';
 import { Button } from '@/components/UI/Button';
 import { useWallet } from '@/components/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
+import { useOrders, useRewards, useSaleState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { rewardsCall } from '@/lib/calls';
 import { formatAmount, formatXlm, shortAddress } from '@/lib/format';
-import {
-  DEPLOYMENT,
-  EXPLORER,
-  fetchOrders,
-  fetchRewards,
-  fetchSaleState,
-  type Order,
-  type RewardsState,
-  type SaleState,
-} from '@/lib/stellar';
+import { EXPLORER } from '@/lib/stellar';
 import styles from './PortfolioView.module.scss';
-
-const TOTAL_SHARES = BigInt(DEPLOYMENT.asset.totalShares);
 
 type TabValue = 'assets' | 'orders';
 const TABS: { label: string; value: TabValue }[] = [
@@ -40,13 +30,14 @@ const TABS: { label: string; value: TabValue }[] = [
 /** The user's position as a property card, plus their open secondary-market
  *  orders on a second tab. */
 export function PortfolioView() {
-  const { status, address, restoring, shareBalance, openConnectModal, refreshBalances } =
-    useWallet();
+  const { status, address, restoring, shareBalance, openConnectModal } = useWallet();
   const [tab, setTab] = useState<TabValue>('assets');
-  const [sale, setSale] = useState<SaleState | null>(null);
-  const [rewards, setRewards] = useState<RewardsState | null>(null);
+  const sale = useSaleState().data ?? null;
+  // Keyed by address: another wallet starts from 'unknown', never from these.
+  const rewards = useRewards(address).data ?? null;
+  const book = useOrders().data;
   /** null = loading; the wallet's open secondary-market orders (escrow). */
-  const [myOrders, setMyOrders] = useState<Order[] | null>(null);
+  const myOrders = book ? book.filter((o) => o.seller === address) : null;
   const [buyOpen, setBuyOpen] = useState(false);
   /** 'choice' asks buyback vs market first, then routes to the real modal. */
   const [sell, setSell] = useState<'closed' | 'choice' | SellRoute>('closed');
@@ -56,57 +47,19 @@ export function PortfolioView() {
   const rewardsTx = useTxAction();
   const router = useRouter();
 
-  const refreshSale = useCallback(() => {
-    fetchSaleState()
-      .then(setSale)
-      .catch(() => {});
-  }, []);
-
-  const refreshRewards = useCallback(() => {
-    if (!address) return;
-    fetchRewards(address)
-      .then(setRewards)
-      .catch(() => {});
-  }, [address]);
-
-  const refreshOrders = useCallback(() => {
-    if (!address) return;
-    fetchOrders()
-      .then((all) => setMyOrders(all.filter((o) => o.seller === address)))
-      .catch(() => setMyOrders((prev) => prev ?? []));
-  }, [address]);
-
-  useEffect(() => {
-    refreshSale();
-    refreshRewards();
-    refreshOrders();
-  }, [refreshSale, refreshRewards, refreshOrders]);
-
-  const onPurchased = useCallback(() => {
-    refreshSale();
-    refreshBalances();
-    refreshRewards();
-    refreshOrders();
-  }, [refreshSale, refreshBalances, refreshRewards, refreshOrders]);
-
   const runRewardsTx = rewardsTx.run;
 
   const submitClaim = useCallback(async () => {
     if (!address) return;
-    const hash = await runRewardsTx(rewardsCall('claim', { user: address }));
-    if (hash) {
-      refreshBalances();
-      refreshRewards();
-    }
-  }, [address, runRewardsTx, refreshBalances, refreshRewards]);
+    await runRewardsTx(rewardsCall('claim', { user: address }));
+  }, [address, runRewardsTx]);
 
   /** Bring newly acquired shares onto the distributor's books so they start
    *  earning from the next round. Moves no money. */
   const submitSettle = useCallback(async () => {
     if (!address) return;
-    const hash = await runRewardsTx(rewardsCall('settle', { user: address }));
-    if (hash) refreshRewards();
-  }, [address, runRewardsTx, refreshRewards]);
+    await runRewardsTx(rewardsCall('settle', { user: address }));
+  }, [address, runRewardsTx]);
 
   if (status !== 'connected' || !address) {
     return (
@@ -332,7 +285,6 @@ export function PortfolioView() {
         onSellMore={() => setSell('market')}
         onOpenDetails={() => setDetailsOpen(true)}
         canSellMore={owned > 0n}
-        onChanged={onPurchased}
       />
     );
   }
@@ -360,29 +312,13 @@ export function PortfolioView() {
         </a>
       </p>
 
-      {detailsOpen && <AssetDetailsModal sale={sale} onClose={() => setDetailsOpen(false)} />}
-      {buyOpen && (
-        <PurchaseModal sale={sale} onPurchased={onPurchased} onClose={() => setBuyOpen(false)} />
-      )}
+      {detailsOpen && <AssetDetailsModal onClose={() => setDetailsOpen(false)} />}
+      {buyOpen && <PurchaseModal onClose={() => setBuyOpen(false)} />}
       {sell === 'choice' && (
-        <SellChoiceModal
-          sale={sale}
-          owned={owned}
-          onPick={setSell}
-          onClose={() => setSell('closed')}
-        />
+        <SellChoiceModal owned={owned} onPick={setSell} onClose={() => setSell('closed')} />
       )}
-      {sell === 'buyback' && (
-        <SellModal
-          sale={sale}
-          owned={owned}
-          onSold={onPurchased}
-          onClose={() => setSell('closed')}
-        />
-      )}
-      {sell === 'market' && (
-        <ListSharesModal owned={owned} onListed={onPurchased} onClose={() => setSell('closed')} />
-      )}
+      {sell === 'buyback' && <SellModal owned={owned} onClose={() => setSell('closed')} />}
+      {sell === 'market' && <ListSharesModal owned={owned} onClose={() => setSell('closed')} />}
     </main>
   );
 }

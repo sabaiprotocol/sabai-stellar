@@ -2,30 +2,33 @@
 
 import { useCallback, useState } from 'react';
 import { ConsentCheck } from '@/components/ConsentCheck';
+import { KycGate } from '@/components/KycGate';
+import { TxFeedback } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Modal } from '@/components/UI/Modal';
+import { LoadError } from '@/components/UI/Notice';
+import { Stepper } from '@/components/UI/Stepper';
 import { useWallet } from '@/components/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
-import { BLOCKED_MESSAGE, useKycGate } from '@/hooks/useKycGate';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
+import { readFailure, useSaleState } from '@/hooks/useChainData';
+import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { saleCall } from '@/lib/calls';
-import { formatAmount, formatXlm } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, FRIENDBOT_URL, type SaleState } from '@/lib/stellar';
+import { clampAmount, formatAmount, formatXlm, plural } from '@/lib/format';
+import { FRIENDBOT_URL } from '@/lib/stellar';
 import styles from './PurchaseModal.module.scss';
 
 interface Props {
-  sale: SaleState | null;
-  onPurchased: () => void;
   onClose: () => void;
 }
 
-const TOTAL_SHARES = BigInt(DEPLOYMENT.asset.totalShares);
-
-export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
-  const { status, address, xlmBalance, shareBalance, refreshBalances } = useWallet();
+export function PurchaseModal({ onClose }: Props) {
+  const { address, xlmBalance, shareBalance, balanceError, refreshBalances } = useWallet();
+  const saleQuery = useSaleState();
+  const sale = saleQuery.data ?? null;
   const kyc = useKycGate(address);
   const { state: buy, busy: signing, label: txLabel, run } = useTxAction<number>();
-  const [amount, setAmount] = useState(1);
+  const [dialled, setDialled] = useState(1);
   const [funding, setFunding] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
   const [consent, setConsent] = useState(false);
 
@@ -50,20 +53,6 @@ export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
     }
   }, [address, refreshBalances]);
 
-  const costStroops = sale ? sale.priceStroops * BigInt(amount) : null;
-
-  const submitBuy = useCallback(async () => {
-    if (status !== 'connected' || !address || costStroops === null) return;
-    const hash = await run(
-      // The quote on the button, sent as the ceiling the contract enforces:
-      // a price raised before this lands aborts instead of charging more.
-      saleCall('buy', { buyer: address, amount: BigInt(amount), max_cost: costStroops }),
-      amount,
-    );
-    if (hash) onPurchased();
-  }, [status, address, costStroops, amount, run, onPurchased]);
-
-  const totalCost = costStroops !== null ? formatXlm(costStroops) : null;
   /**
    * The stepper cannot walk past what `buy` would actually accept. That is
    * `available_for_purchase`, not `remaining`: a sale switched off is holding
@@ -72,11 +61,25 @@ export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
    */
   const maxShares = sale ? Number(sale.forSale) : 1;
   const soldOut = sale !== null && sale.forSale === 0n;
+  /** The one amount everything below uses: shown, quoted and signed for. */
+  const amount = clampAmount(dialled, maxShares);
+  const costStroops = sale && amount > 0 ? sale.priceStroops * BigInt(amount) : null;
+
+  const submitBuy = useCallback(async () => {
+    if (!address || costStroops === null) return;
+    await run(
+      // The quote on the button, sent as the ceiling the contract enforces:
+      // a price raised before this lands aborts instead of charging more.
+      saleCall('buy', { buyer: address, amount: BigInt(amount), max_cost: costStroops }),
+      amount,
+    );
+  }, [address, costStroops, amount, run]);
 
   const owned = shareBalance ?? 0n;
   const ownershipPct =
     owned > 0n ? (Number((owned * 10_000n) / TOTAL_SHARES) / 100).toFixed(2) : null;
   const positionValue = sale && owned > 0n ? formatXlm(sale.priceStroops * owned) : null;
+  const saleError = sale === null ? readFailure(saleQuery, 'the sale') : null;
 
   return (
     <Modal label='Buy a fractional share' className={styles.modal} busy={busy} onClose={onClose}>
@@ -88,92 +91,60 @@ export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
       <div className={styles.walletRow}>
         <span className={styles.walletLabel}>XLM balance</span>
         <span className={styles.walletValue}>
-          {xlmBalance !== null
-            ? formatAmount(Number(xlmBalance).toFixed(2))
-            : funding === 'idle' || funding === 'error'
-              ? '— (fund via friendbot)'
-              : 'Funding…'}
+          {xlmBalance === undefined
+            ? '…'
+            : xlmBalance !== null
+              ? formatAmount(Number(xlmBalance).toFixed(2))
+              : funding === 'idle' || funding === 'error'
+                ? '— (fund via friendbot)'
+                : 'Funding…'}
         </span>
       </div>
 
       <div className={styles.amountRow}>
         <span className={styles.walletLabel}>Shares</span>
-        <div className={styles.stepper}>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.max(1, a - 1))}
-            disabled={busy || amount <= 1}
-          >
-            −
-          </button>
-          <span>{soldOut ? 0 : Math.min(amount, maxShares)}</span>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.min(maxShares, a + 1))}
-            disabled={busy || amount >= maxShares}
-          >
-            +
-          </button>
-        </div>
+        <Stepper
+          label='shares to buy'
+          value={amount}
+          max={maxShares}
+          onChange={setDialled}
+          disabled={busy || soldOut}
+        />
       </div>
 
-      {kyc.reason === 'kyc' ? (
-        <>
-          <Button
-            variant='gradient'
-            onClick={kyc.register}
-            disabled={busy}
-            loading={kyc.registering}
-          >
-            {kyc.registerLabel ?? 'Pass demo KYC (free)'}
-          </Button>
-          <p className={styles.kycNote}>
-            This asset is KYC-gated on-chain: the share token asks the compliance registry on every
-            movement, so an address it has not cleared cannot hold shares at all. One free
-            transaction adds yours — in production a licensed KYC provider signs this instead.
-          </p>
-          {kyc.error && <p className={styles.error}>{kyc.error}</p>}
-        </>
-      ) : kyc.reason ? (
-        // Suspended, or the whole asset halted. Neither is fixed by registering
-        // again, so there is no button here to send the investor round a loop.
-        <p className={styles.kycNote}>{BLOCKED_MESSAGE[kyc.reason]}</p>
-      ) : (
-        <>
-          <ConsentCheck checked={consent} onChange={setConsent} disabled={busy} />
-          <Button
-            variant='gradient'
-            onClick={submitBuy}
-            loading={signing}
-            disabled={
-              busy || !consent || kyc.whitelisted === null || !sale || !sale.available || soldOut
-            }
-          >
-            {txLabel}
-            {!busy &&
-              (kyc.whitelisted === null
-                ? 'Checking KYC status…'
-                : soldOut
-                  ? 'Sold out — try the secondary market'
-                  : totalCost
-                    ? `Buy for ${totalCost} XLM`
-                    : 'Loading…')}
-          </Button>
-        </>
-      )}
+      {saleError && <LoadError message={saleError} onRetry={saleQuery.refetch} />}
 
-      {buy.step === 'done' && (
-        <div className={styles.success}>
-          <p>
-            You bought <b>{buy.meta}</b> share{buy.meta > 1 ? 's' : ''} of {DEMO_ASSET.symbol}.
-          </p>
-          <a href={`${EXPLORER}/tx/${buy.hash}`} target='_blank' rel='noreferrer'>
-            View the transaction on stellar.expert ↗
-          </a>
-        </div>
-      )}
+      <KycGate
+        kyc={kyc}
+        busy={busy}
+        note='This asset is KYC-gated on-chain: the share token asks the compliance registry on every movement, so an address it has not cleared cannot hold shares at all. One free transaction adds yours — in production a licensed KYC provider signs this instead.'
+      >
+        <ConsentCheck checked={consent} onChange={setConsent} disabled={busy} />
+        <Button
+          variant='gradient'
+          onClick={submitBuy}
+          loading={signing}
+          disabled={busy || !consent || !sale || !sale.available || soldOut}
+        >
+          {txLabel ??
+            (soldOut
+              ? 'Sold out — try the secondary market'
+              : sale && !sale.available
+                ? 'The sale is closed right now'
+                : costStroops !== null
+                  ? `Buy for ${formatXlm(costStroops)} XLM`
+                  : 'Loading…')}
+        </Button>
+      </KycGate>
 
-      {buy.step === 'error' && <p className={styles.error}>{buy.message}</p>}
+      <TxFeedback
+        state={buy}
+        success={(bought) => (
+          <>
+            You bought <b>{plural(bought, 'share')}</b> of {DEMO_ASSET.symbol}.
+          </>
+        )}
+      />
 
       {owned > 0n && (
         <div className={styles.position}>
@@ -199,6 +170,10 @@ export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
         </div>
       )}
 
+      {balanceError && <LoadError message={balanceError} onRetry={refreshBalances} />}
+
+      {/* Offered only when Horizon said the account does not exist - not while
+          the balance is merely unknown. */}
       {xlmBalance === null && (
         <p className={styles.hint}>
           {funding === 'done' ? (
@@ -214,7 +189,9 @@ export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
               >
                 {funding === 'busy' ? 'Funding…' : 'Fund this account with friendbot (free)'}
               </button>
-              {funding === 'error' && ' Friendbot did not respond — try again in a minute.'}
+              <span role='status'>
+                {funding === 'error' && ' Friendbot did not respond — try again in a minute.'}
+              </span>
             </>
           )}
         </p>

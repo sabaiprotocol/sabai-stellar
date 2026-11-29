@@ -1,55 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BuyOrderModal } from '@/components/BuyOrderModal';
 import { Badge, DataTable, type TableRow } from '@/components/DataTable';
 import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
+import { useOrders } from '@/hooks/useChainData';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
 import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
-import { fetchOrders, type Order } from '@/lib/stellar';
+import type { Order } from '@/lib/stellar';
 import styles from './OrderBook.module.scss';
-
-const REFRESH_MS = 30_000;
 
 const HEADERS = ['Seller', 'Shares', 'Price per share', 'Order total', 'Status', 'Placed', ''];
 const TEMPLATE =
   'minmax(120px, 1fr) minmax(110px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr) minmax(110px, 0.8fr) minmax(120px, 1fr) minmax(110px, 0.8fr)';
 
-interface Props {
-  /** Change this to force an immediate reload (e.g. after listing shares). */
-  reloadKey?: number;
-  /** Let the page refresh its own copy of the book after a buy or cancel. */
-  onChanged?: () => void;
-}
-
 /** The full on-chain order book as a table: other holders' orders get Buy,
  *  your own get Cancel. */
-export function OrderBook({ reloadKey = 0, onChanged }: Props) {
-  const { status, address, refreshBalances, openConnectModal } = useWallet();
-  const [orders, setOrders] = useState<Order[] | null>(null);
+export function OrderBook() {
+  const { status, address, openConnectModal } = useWallet();
+  const orders = useOrders().data ?? null;
   const [buying, setBuying] = useState<Order | null>(null);
 
-  const refresh = useCallback(() => {
-    fetchOrders()
-      .then((o) => setOrders(o))
-      .catch(() => setOrders((prev) => prev ?? []));
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, REFRESH_MS);
-    return () => clearInterval(id);
-  }, [refresh, reloadKey]);
-
-  const onBought = useCallback(() => {
-    refresh();
-    refreshBalances();
-    onChanged?.();
-  }, [refresh, refreshBalances, onChanged]);
-
-  const closing = useCloseOrder(onBought);
+  const closing = useCloseOrder();
 
   if (orders === null) return null;
 
@@ -124,9 +98,7 @@ export function OrderBook({ reloadKey = 0, onChanged }: Props) {
 
       {closing.failed && <p className={styles.error}>{closing.failed.message}</p>}
 
-      {buying && (
-        <BuyOrderModal order={buying} onBought={onBought} onClose={() => setBuying(null)} />
-      )}
+      {buying && <BuyOrderModal order={buying} onClose={() => setBuying(null)} />}
     </section>
   );
 }

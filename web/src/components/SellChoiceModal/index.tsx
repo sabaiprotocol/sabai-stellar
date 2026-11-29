@@ -1,16 +1,15 @@
 ﻿'use client';
 
-import { useEffect, useState } from 'react';
 import { Modal } from '@/components/UI/Modal';
+import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
-import { buybackQuote, formatXlm, stroopsToXlm } from '@/lib/format';
-import { DEPLOYMENT, fetchBuybackPool, type SaleState } from '@/lib/stellar';
+import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/hooks/useChainData';
+import { formatBps, formatXlm, stroopsToXlm } from '@/lib/format';
 import styles from './SellChoiceModal.module.scss';
 
 export type SellRoute = 'buyback' | 'market';
 
 interface Props {
-  sale: SaleState | null;
   /** Shares in the wallet - both routes need at least one. */
   owned: bigint;
   onPick: (route: SellRoute) => void;
@@ -18,25 +17,20 @@ interface Props {
 }
 
 /** Two ways out of a position behind one button: sell instantly to the
- *  contract's buyback pool at the fixed price, or list on the secondary
+ *  contract's buyback pool at its discounted price, or list on the secondary
  *  market at your own price. */
-export function SellChoiceModal({ sale, owned, onPick, onClose }: Props) {
-  /** null while loading; caps how much the buyback route can pay out. */
-  const [pool, setPool] = useState<bigint | null>(null);
+export function SellChoiceModal({ owned, onPick, onClose }: Props) {
+  const sale = useSaleState().data ?? null;
+  /** Caps how much the buyback route can pay out. */
+  const poolQuery = useBuybackPool();
+  const pool = poolQuery.data ?? null;
+  const quoteQuery = useBuybackQuote(1n);
+  const buybackPerShare = quoteQuery.data ?? null;
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchBuybackPool()
-      .then((p) => !cancelled && setPool(p))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const discountBps = DEPLOYMENT.asset.buybackDiscountBps;
-  const buybackPerShare = sale !== null ? buybackQuote(sale.priceStroops, 1n, discountBps) : null;
   const poolEmpty = pool !== null && buybackPerShare !== null && pool < buybackPerShare;
+  const readError =
+    (buybackPerShare === null ? readFailure(quoteQuery, 'the buyback quote') : null) ??
+    (pool === null ? readFailure(poolQuery, 'the buyback pool') : null);
 
   return (
     <Modal label='How would you like to sell?' className={styles.modal} onClose={onClose}>
@@ -59,8 +53,8 @@ export function SellChoiceModal({ sale, owned, onPick, onClose }: Props) {
             </span>
           </span>
           <span className={styles.optionText}>
-            The issuer buys your shares back {discountBps / 100}% below the primary price — one
-            transaction, no waiting for a counterparty.{' '}
+            The issuer buys your shares back {sale ? formatBps(sale.buybackDiscountBps) : '…'}%
+            below the primary price — one transaction, no waiting for a counterparty.{' '}
             {pool !== null && `Pool holds ${formatXlm(pool)} XLM.`}
             {poolEmpty && ' Not enough for a share right now.'}
           </span>
@@ -82,6 +76,13 @@ export function SellChoiceModal({ sale, owned, onPick, onClose }: Props) {
           </span>
         </button>
       </div>
+
+      {readError && (
+        <LoadError
+          message={readError}
+          onRetry={() => Promise.all([quoteQuery.refetch(), poolQuery.refetch()])}
+        />
+      )}
     </Modal>
   );
 }

@@ -1,0 +1,9 @@
+.note {
+  font-size: toRem(12);
+  line-height: 1.55;
+  color: var(--text-gray-500);
+  background: var(--bg-brand-25);
+  border: 1px solid var(--border-primary);
+  border-radius: toRem(10);
+  padding: toRem(10) toRem(12);
+}

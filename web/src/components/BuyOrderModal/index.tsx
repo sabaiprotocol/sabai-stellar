@@ -2,42 +2,53 @@
 
 import { useCallback, useState } from 'react';
 import { ConsentCheck } from '@/components/ConsentCheck';
+import { KycGate } from '@/components/KycGate';
+import { TxFeedback } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Modal } from '@/components/UI/Modal';
+import { Notice } from '@/components/UI/Notice';
+import { Stepper } from '@/components/UI/Stepper';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { BLOCKED_MESSAGE, useKycGate } from '@/hooks/useKycGate';
+import { useOrders } from '@/hooks/useChainData';
+import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { exchangeCall } from '@/lib/calls';
-import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
-import { EXPLORER, type Order } from '@/lib/stellar';
+import { clampAmount, formatXlm, plural, shortAddress, stroopsToXlm } from '@/lib/format';
+import type { Order } from '@/lib/stellar';
 import styles from './BuyOrderModal.module.scss';
 
 interface Props {
+  /** The order as it was when the user picked it. */
   order: Order;
-  onBought: () => void;
   onClose: () => void;
 }
 
 /** Fill someone else's sell order, fully or in part. */
-export function BuyOrderModal({ order, onBought, onClose }: Props) {
-  const { status, address } = useWallet();
+export function BuyOrderModal({ order: picked, onClose }: Props) {
+  const { address } = useWallet();
+  // The book moves while the form is open: another buyer can take part of the
+  // order or all of it. The live entry is what the stepper and the price follow.
+  const book = useOrders().data;
+  const live = book?.find((o) => o.id === picked.id);
+  const order = live ?? picked;
+  const gone = book !== undefined && live === undefined;
   const kyc = useKycGate(address);
   const { state: buy, busy: signing, label: txLabel, run } = useTxAction<number>();
-  const [amount, setAmount] = useState(1);
+  const [dialled, setDialled] = useState(1);
   const [consent, setConsent] = useState(false);
 
   const busy = signing || kyc.registering;
-  const max = Number(order.remaining);
+  const max = gone ? 0 : Number(order.remaining);
+  const amount = clampAmount(dialled, max);
 
   const submitBuy = useCallback(async () => {
-    if (status !== 'connected' || !address) return;
-    const hash = await run(
+    if (!address) return;
+    await run(
       exchangeCall('swap_order', { buyer: address, order_id: order.id, amount: BigInt(amount) }),
       amount,
     );
-    if (hash) onBought();
-  }, [status, address, order, amount, run, onBought]);
+  }, [address, order.id, amount, run]);
 
   const totalCost = formatXlm(order.rate * BigInt(amount));
 
@@ -69,62 +80,40 @@ export function BuyOrderModal({ order, onBought, onClose }: Props) {
 
       <div className={styles.amountRow}>
         <span className={styles.walletLabel}>Shares to buy</span>
-        <div className={styles.stepper}>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.max(1, a - 1))}
-            disabled={busy || amount <= 1}
-          >
-            −
-          </button>
-          <span>{amount}</span>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.min(max, a + 1))}
-            disabled={busy || amount >= max}
-          >
-            +
-          </button>
-        </div>
+        <Stepper
+          label='shares to buy'
+          value={amount}
+          max={max}
+          onChange={setDialled}
+          disabled={busy || max === 0}
+        />
       </div>
 
-      {kyc.reason === 'kyc' ? (
-        <>
-          <Button
-            variant='gradient'
-            onClick={kyc.register}
-            disabled={busy}
-            loading={kyc.registering}
-          >
-            {kyc.registerLabel ?? 'Pass demo KYC (free)'}
-          </Button>
-          <p className={styles.kycNote}>
-            The secondary market asks the same on-chain registry as the primary sale — one free
-            transaction adds your address.
-          </p>
-          {kyc.error && <p className={styles.error}>{kyc.error}</p>}
-        </>
-      ) : kyc.reason ? (
-        <p className={styles.kycNote}>{BLOCKED_MESSAGE[kyc.reason]}</p>
-      ) : (
-        <>
-          <ConsentCheck
-            checked={consent}
-            onChange={setConsent}
-            disabled={busy}
-            text='By continuing, I agree with the terms of this trade'
-          />
-          <Button
-            variant='gradient'
-            onClick={submitBuy}
-            loading={signing}
-            disabled={busy || !consent || kyc.whitelisted === null || max === 0}
-          >
-            {txLabel}
-            {!busy &&
-              (kyc.whitelisted === null ? 'Checking KYC status…' : `Buy for ${totalCost} XLM`)}
-          </Button>
-        </>
+      <KycGate
+        kyc={kyc}
+        busy={busy}
+        note='The secondary market asks the same on-chain registry as the primary sale — one free transaction adds your address.'
+      >
+        <ConsentCheck
+          checked={consent}
+          onChange={setConsent}
+          disabled={busy}
+          text='By continuing, I agree with the terms of this trade'
+        />
+        <Button
+          variant='gradient'
+          onClick={submitBuy}
+          loading={signing}
+          disabled={busy || !consent || amount === 0}
+        >
+          {txLabel ?? `Buy for ${totalCost} XLM`}
+        </Button>
+      </KycGate>
+
+      {gone && buy.step !== 'done' && (
+        <Notice tone='error'>
+          This order is no longer on the book — it was filled or cancelled.
+        </Notice>
       )}
 
       <p className={styles.note}>
@@ -132,19 +121,14 @@ export function BuyOrderModal({ order, onBought, onClose }: Props) {
         commission and hands you the shares in the same atomic transaction.
       </p>
 
-      {buy.step === 'done' && (
-        <div className={styles.success}>
-          <p>
-            You bought <b>{buy.meta}</b> share{buy.meta > 1 ? 's' : ''} from{' '}
-            {shortAddress(order.seller)}.
-          </p>
-          <a href={`${EXPLORER}/tx/${buy.hash}`} target='_blank' rel='noreferrer'>
-            View the transaction on stellar.expert ↗
-          </a>
-        </div>
-      )}
-
-      {buy.step === 'error' && <p className={styles.error}>{buy.message}</p>}
+      <TxFeedback
+        state={buy}
+        success={(bought) => (
+          <>
+            You bought <b>{plural(bought, 'share')}</b> from {shortAddress(order.seller)}.
+          </>
+        )}
+      />
     </Modal>
   );
 }

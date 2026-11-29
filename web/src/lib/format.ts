@@ -42,16 +42,29 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 4)}…${address.slice(-4)}`;
 }
 
-export type ContractErrors = Record<number, string>;
+/** 200 -> "2" ; 250 -> "2.5" ; 125 -> "1.25". Basis points as a percentage. */
+export function formatBps(bps: number): string {
+  const frac = (bps % 100).toString().padStart(2, '0').replace(/0+$/, '');
+  return frac ? `${Math.trunc(bps / 100)}.${frac}` : String(bps / 100);
+}
+
+/** "1 share" ; "3 shares". */
+export function plural(count: number | bigint, noun: string): string {
+  return `${count} ${noun}${count === 1 || count === 1n ? '' : 's'}`;
+}
 
 /**
- * What the buyback pool pays for `shares` - mirrors `buyback_quote` in
- * asset-sale, integer math and rounding included, so the quote on screen is
- * the amount the contract transfers.
+ * The amount a stepper actually stands at: what the user dialled, held inside
+ * 1..max, or 0 when there is nothing to choose from. Computed once and used
+ * for the number on screen, the quote and the transaction alike - a clamp
+ * applied only to the display lets a form sign for more than it shows.
  */
-export function buybackQuote(priceStroops: bigint, shares: bigint, discountBps: number): bigint {
-  return (priceStroops * shares * BigInt(10_000 - discountBps)) / 10_000n;
+export function clampAmount(amount: number, max: number): number {
+  if (max < 1) return 0;
+  return Math.min(Math.max(amount, 1), max);
 }
+
+export type ContractErrors = Record<number, string>;
 
 /**
  * Every contract error in the deployment, in one table.

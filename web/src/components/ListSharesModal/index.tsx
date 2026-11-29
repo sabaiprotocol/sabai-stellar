@@ -1,21 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ConsentCheck } from '@/components/ConsentCheck';
+import { TxFeedback } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Modal } from '@/components/UI/Modal';
+import { LoadError, Notice } from '@/components/UI/Notice';
+import { Stepper } from '@/components/UI/Stepper';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
+import { readFailure, useExchangeConfig, useSaleState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { exchangeCall } from '@/lib/calls';
-import { formatXlm, stroopsToXlm, xlmToStroops } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, type ExchangeConfig, fetchExchangeConfig } from '@/lib/stellar';
+import {
+  clampAmount,
+  formatBps,
+  formatXlm,
+  plural,
+  stroopsToXlm,
+  xlmToStroops,
+} from '@/lib/format';
 import styles from './ListSharesModal.module.scss';
 
 interface Props {
   /** Shares the connected wallet holds - the stepper's upper bound. */
   owned: bigint;
-  onListed: () => void;
   onClose: () => void;
 }
 
@@ -23,26 +32,24 @@ const BPS = 10_000n;
 
 /** Place a sell order on the secondary market: amount, price, commission
  *  preview, then the shares move into on-chain escrow. */
-export function ListSharesModal({ owned, onListed, onClose }: Props) {
-  const { status, address } = useWallet();
+export function ListSharesModal({ owned, onClose }: Props) {
+  const { address } = useWallet();
   const { state: list, busy, label: txLabel, run } = useTxAction<number>();
-  const [amount, setAmount] = useState(1);
-  const [price, setPrice] = useState(stroopsToXlm(BigInt(DEPLOYMENT.asset.priceStroops)));
-  /** null while the on-chain band and commission are loading. */
-  const [config, setConfig] = useState<ExchangeConfig | null>(null);
+  const [dialled, setDialled] = useState(1);
+  /** null until the user types: the field then shows the live primary price. */
+  const [typedPrice, setTypedPrice] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
 
-  const max = Number(owned);
+  /** The on-chain band and commission. */
+  const configQuery = useExchangeConfig();
+  const config = configQuery.data ?? null;
+  // The starting price is the sale's current one, read from the chain. The
+  // deployment file only knows what it was on the day of the deploy.
+  const sale = useSaleState().data ?? null;
+  const price = typedPrice ?? (sale ? stroopsToXlm(sale.priceStroops) : '');
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchExchangeConfig()
-      .then((c) => !cancelled && setConfig(c))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const max = Number(owned);
+  const amount = clampAmount(dialled, max);
 
   const rateStroops = xlmToStroops(price);
   const rateOutOfBand =
@@ -60,13 +67,14 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
     totalStroops !== null && commissionStroops !== null ? totalStroops - commissionStroops : null;
 
   const submitList = useCallback(async () => {
-    if (status !== 'connected' || !address || rateStroops === null) return;
-    const hash = await run(
+    if (!address || rateStroops === null) return;
+    await run(
       exchangeCall('add_order', { seller: address, amount: BigInt(amount), rate: rateStroops }),
       amount,
     );
-    if (hash) onListed();
-  }, [status, address, amount, rateStroops, run, onListed]);
+  }, [address, amount, rateStroops, run]);
+
+  const configError = config === null ? readFailure(configQuery, 'the market rules') : null;
 
   return (
     <Modal label='List shares for sale' className={styles.modal} busy={busy} onClose={onClose}>
@@ -84,23 +92,13 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
 
       <div className={styles.amountRow}>
         <span className={styles.walletLabel}>Shares to list</span>
-        <div className={styles.stepper}>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.max(1, a - 1))}
-            disabled={busy || amount <= 1}
-          >
-            −
-          </button>
-          <span>{amount}</span>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.min(max, a + 1))}
-            disabled={busy || amount >= max}
-          >
-            +
-          </button>
-        </div>
+        <Stepper
+          label='shares to list'
+          value={amount}
+          max={max}
+          onChange={setDialled}
+          disabled={busy || max === 0}
+        />
       </div>
 
       <div className={styles.priceField}>
@@ -114,12 +112,13 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
           )}
         </span>
         <input
-          className={`${styles.priceInput} ${priceInvalid ? styles.invalid : ''}`}
+          className={`${styles.priceInput} ${priceInvalid && price !== '' ? styles.invalid : ''}`}
           value={price}
-          onChange={(e) => setPrice(e.target.value)}
+          onChange={(e) => setTypedPrice(e.target.value)}
           inputMode='decimal'
           disabled={busy}
           aria-label='Price per share in XLM'
+          aria-invalid={priceInvalid && price !== ''}
         />
       </div>
 
@@ -131,9 +130,7 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
         <div className={styles.feeRow}>
           <span>
             Platform commission
-            {config
-              ? ` (${(config.commissionBps / 100).toFixed(config.commissionBps % 100 ? 2 : 0)}%)`
-              : ''}
+            {config ? ` (${formatBps(config.commissionBps)}%)` : ''}
           </span>
           <b>{commissionStroops !== null ? `${formatXlm(commissionStroops)} XLM` : '—'}</b>
         </div>
@@ -154,16 +151,18 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
         variant='gradient'
         onClick={submitList}
         loading={busy}
-        disabled={busy || !consent || max === 0 || priceInvalid || config === null}
+        disabled={busy || !consent || amount === 0 || priceInvalid || config === null}
       >
-        {txLabel ?? `List ${amount} share${amount > 1 ? 's' : ''} for sale`}
+        {txLabel ?? `List ${plural(amount, 'share')} for sale`}
       </Button>
 
+      {configError && <LoadError message={configError} onRetry={configQuery.refetch} />}
+
       {rateOutOfBand && config && (
-        <p className={styles.error}>
+        <Notice tone='error'>
           The price must stay between {stroopsToXlm(config.minRateStroops)} and{' '}
           {stroopsToXlm(config.maxRateStroops)} XLM per share — the band the admin sets on-chain.
-        </p>
+        </Notice>
       )}
 
       <p className={styles.note}>
@@ -172,18 +171,14 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
         straight to your wallet.
       </p>
 
-      {list.step === 'done' && (
-        <div className={styles.success}>
-          <p>
-            Listed <b>{list.meta}</b> share{list.meta > 1 ? 's' : ''} on the secondary market.
-          </p>
-          <a href={`${EXPLORER}/tx/${list.hash}`} target='_blank' rel='noreferrer'>
-            View the transaction on stellar.expert ↗
-          </a>
-        </div>
-      )}
-
-      {list.step === 'error' && <p className={styles.error}>{list.message}</p>}
+      <TxFeedback
+        state={list}
+        success={(listed) => (
+          <>
+            Listed <b>{plural(listed, 'share')}</b> on the secondary market.
+          </>
+        )}
+      />
     </Modal>
   );
 }

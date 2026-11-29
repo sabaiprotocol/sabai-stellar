@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { Icon } from '@/components/UI/Icon';
 import { Modal } from '@/components/UI/Modal';
+import { LoadError } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
 import { DEMO_ASSET } from '@/config/asset';
 import { formatAmount } from '@/lib/format';
@@ -11,8 +12,13 @@ import styles from './AccountModal.module.scss';
 
 interface Props {
   address: string;
-  xlmBalance: string | null;
+  /** undefined = not known; null = the account is not funded yet. */
+  xlmBalance: string | null | undefined;
+  /** null = not known. */
   shareBalance: bigint | null;
+  /** Why a balance is unknown, when a read failed. */
+  balanceError: string | null;
+  onRetryBalances: () => unknown;
   error: string | null;
   onSwitch: () => Promise<void>;
   onDisconnect: () => void;
@@ -25,6 +31,8 @@ export function AccountModal({
   address,
   xlmBalance,
   shareBalance,
+  balanceError,
+  onRetryBalances,
   error,
   onSwitch,
   onDisconnect,
@@ -71,15 +79,21 @@ export function AccountModal({
       <div className={styles.walletRow}>
         <span className={styles.walletLabel}>XLM balance</span>
         <span className={styles.walletValue}>
-          {xlmBalance === null ? '—' : formatAmount(Number(xlmBalance).toFixed(2))}
+          {xlmBalance === undefined
+            ? '…'
+            : xlmBalance === null
+              ? 'not funded yet'
+              : formatAmount(Number(xlmBalance).toFixed(2))}
         </span>
       </div>
       <div className={styles.walletRow}>
         <span className={styles.walletLabel}>{DEMO_ASSET.symbol} shares</span>
         <span className={styles.walletValue}>
-          {shareBalance === null ? '—' : shareBalance.toString()}
+          {shareBalance === null ? '…' : shareBalance.toString()}
         </span>
       </div>
+
+      {balanceError && <LoadError message={balanceError} onRetry={onRetryBalances} />}
 
       <div className={styles.menu}>
         <button type='button' className={styles.menuItem} onClick={copyAddress}>

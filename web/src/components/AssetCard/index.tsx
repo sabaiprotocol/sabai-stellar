@@ -7,22 +7,18 @@ import { PropertySpecs } from '@/components/PropertySpecs';
 import { PurchaseModal } from '@/components/PurchaseModal';
 import { Button } from '@/components/UI/Button';
 import { useWallet } from '@/components/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
+import { useSaleState } from '@/hooks/useChainData';
 import { formatXlm } from '@/lib/format';
-import { DEPLOYMENT, type SaleState } from '@/lib/stellar';
 import styles from './AssetCard.module.scss';
 
-interface Props {
-  sale: SaleState | null;
-  onPurchased: () => void;
-}
-
-export function AssetCard({ sale, onPurchased }: Props) {
+export function AssetCard() {
   const { status, openConnectModal } = useWallet();
+  const sale = useSaleState().data ?? null;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
 
-  const total = BigInt(DEPLOYMENT.asset.totalShares);
+  const total = TOTAL_SHARES;
   const held = sale ? total - sale.remaining : 0n;
   const soldPct = sale ? Number((held * 100n) / total) : 0;
   const totalValueXlm = sale ? formatXlm(sale.priceStroops * total) : null;
@@ -130,10 +126,8 @@ export function AssetCard({ sale, onPurchased }: Props) {
         </Button>
       </div>
 
-      {detailsOpen && <AssetDetailsModal sale={sale} onClose={() => setDetailsOpen(false)} />}
-      {buyOpen && (
-        <PurchaseModal sale={sale} onPurchased={onPurchased} onClose={() => setBuyOpen(false)} />
-      )}
+      {detailsOpen && <AssetDetailsModal onClose={() => setDetailsOpen(false)} />}
+      {buyOpen && <PurchaseModal onClose={() => setBuyOpen(false)} />}
     </article>
   );
 }

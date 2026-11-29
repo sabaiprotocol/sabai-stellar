@@ -14,6 +14,7 @@ import {
 import { AccountModal } from '@/components/AccountModal';
 import { ConnectModal } from '@/components/ConnectModal';
 import { STORAGE_KEYS } from '@/config/storage';
+import { readFailure, useShareBalance, useXlmBalance } from '@/hooks/useChainData';
 import {
   connectFreighter,
   isFreighterInstalled,
@@ -28,7 +29,6 @@ import {
   sessionFor,
   type WalletStatus,
 } from '@/lib/session';
-import { fetchShareBalance, fetchXlmBalance } from '@/lib/stellar';
 
 export type { WalletStatus };
 
@@ -47,9 +47,13 @@ interface WalletContextValue {
   /** True while a previous session is being restored after a refresh -
    *  the UI keeps the "connected" geometry with skeletons to avoid jumps. */
   restoring: boolean;
-  /** XLM via Horizon; null = account not funded (or not loaded yet). */
-  xlmBalance: string | null;
+  /** XLM via Horizon. undefined = not known (still loading, or the read
+   *  failed); null = Horizon says the account is not funded. */
+  xlmBalance: string | null | undefined;
+  /** null = not known yet. */
   shareBalance: bigint | null;
+  /** Set when a balance could not be read, so "unknown" is not shown as zero. */
+  balanceError: string | null;
   /** Resolves with the XLM balance it just read, so a caller that has only
    *  submitted a funding transaction can poll for the account appearing. */
   refreshBalances: () => Promise<string | null>;
@@ -96,8 +100,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [xlmBalance, setXlmBalance] = useState<string | null>(null);
-  const [shareBalance, setShareBalance] = useState<bigint | null>(null);
   const { status, address, network } = session;
 
   /**
@@ -108,6 +110,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
    * the user picked in the meantime.
    */
   const attempt = useRef(0);
+
+  // Both balances are cached under the address they belong to: switching
+  // account starts from "unknown", never from the previous wallet's numbers.
+  const xlm = useXlmBalance(address);
+  const shares = useShareBalance(address);
 
   // Detect the extension right after page load, so by the time the user
   // opens the modal the answer is usually already known (no button pop-in).
@@ -147,27 +154,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     return watchFreighter((seen) => setSession((current) => sessionAfter(current, seen)));
   }, [live]);
 
-  // undefined from a rejected read means "still unknown", which is not the same
-  // as Horizon answering that the account holds nothing - a network blip must
-  // not blank a balance that is already on screen.
+  const refetchXlm = xlm.refetch;
+  const refetchShares = shares.refetch;
   const refreshBalances = useCallback(async (): Promise<string | null> => {
     if (!address) return null;
-    const [xlm, shares] = await Promise.all([
-      fetchXlmBalance(address).catch(() => undefined),
-      fetchShareBalance(address).catch(() => undefined),
-    ]);
-    if (xlm !== undefined) setXlmBalance(xlm);
-    if (shares !== undefined) setShareBalance(shares);
-    return xlm ?? null;
-  }, [address]);
-
-  // A new address starts from nothing known, never from the previous
-  // wallet's numbers.
-  useEffect(() => {
-    setXlmBalance(null);
-    setShareBalance(null);
-    refreshBalances();
-  }, [refreshBalances]);
+    const [balance] = await Promise.all([refetchXlm(), refetchShares()]);
+    return balance.data ?? null;
+  }, [address, refetchXlm, refetchShares]);
 
   const openConnectModal = useCallback(() => {
     setError(null);
@@ -230,6 +223,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (next.status === 'wrong-network') setModalOpen(true);
   }, []);
 
+  const xlmBalance = xlm.data;
+  const shareBalance = shares.data ?? null;
+  const balanceError =
+    readFailure(xlm, 'your XLM balance') ?? readFailure(shares, 'your share balance');
+
   const value = useMemo(
     () => ({
       status,
@@ -240,6 +238,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       restoring,
       xlmBalance,
       shareBalance,
+      balanceError,
       refreshBalances,
       openConnectModal,
       openAccountModal,
@@ -255,6 +254,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       restoring,
       xlmBalance,
       shareBalance,
+      balanceError,
       refreshBalances,
       openConnectModal,
       openAccountModal,
@@ -281,6 +281,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           address={address}
           xlmBalance={xlmBalance}
           shareBalance={shareBalance}
+          balanceError={balanceError}
+          onRetryBalances={refreshBalances}
           error={error}
           onSwitch={switchWallet}
           onDisconnect={disconnect}

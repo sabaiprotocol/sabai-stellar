@@ -14,7 +14,7 @@ import type { Order } from '@/lib/stellar';
  * only its own button spins, and a failure stays attached to the order it
  * happened on rather than painting every row.
  */
-export function useCloseOrder(onClosed: () => void) {
+export function useCloseOrder() {
   const { address } = useWallet();
   const { state, busy, label, run } = useTxAction<bigint>();
 
@@ -22,9 +22,9 @@ export function useCloseOrder(onClosed: () => void) {
     async (order: Order) => {
       if (!address) return;
       const call = exchangeCall('close_order', { seller: address, order_id: order.id });
-      if (await run(call, order.id)) onClosed();
+      await run(call, order.id);
     },
-    [address, run, onClosed],
+    [address, run],
   );
 
   return {

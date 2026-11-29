@@ -18,13 +18,11 @@ interface Props {
   onOpenDetails: () => void;
   /** False when every share is already escrowed - nothing left to list. */
   canSellMore: boolean;
-  /** Called after a successful cancel - the parent refreshes its data. */
-  onChanged: () => void;
 }
 
 /** Open secondary-market orders as property cards, one per order. */
-export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore, onChanged }: Props) {
-  const closing = useCloseOrder(onChanged);
+export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore }: Props) {
+  const closing = useCloseOrder();
 
   return (
     <>

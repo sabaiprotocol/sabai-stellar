@@ -1,13 +1,24 @@
-﻿/**
+﻿import deployment from '../../../deployments/testnet.json';
+import { formatAmount } from '../lib/format';
+
+/** Shares issued for this asset. Fixed at deployment: the token mints once. */
+export const TOTAL_SHARES = BigInt(deployment.asset.totalShares);
+
+const totalSharesText = formatAmount(deployment.asset.totalShares);
+
+/**
  * Demo asset content. FICTIONAL - this property does not exist.
  * See the README compliance disclaimer: testnet demo, not an offering.
+ *
+ * The name, symbol and share count are the deployed token's, read from the
+ * deployment file rather than repeated here; the rest is illustration.
  */
 export const DEMO_ASSET = {
-  name: 'Sabai Lagoon Residence No. 1',
-  symbol: 'SLR1',
+  name: deployment.asset.name,
+  symbol: deployment.asset.symbol,
   location: 'Phuket, Thailand (fictional demo asset)',
   description:
-    'A demo tokenized villa: 1000 indivisible shares, each recorded on the ' +
+    `A demo tokenized villa: ${totalSharesText} indivisible shares, each recorded on the ` +
     'Stellar testnet via Soroban smart contracts. Connect a Freighter wallet, ' +
     'buy a fractional share with testnet XLM and verify the transaction ' +
     'on-chain — the full RWA purchase flow in miniature.',
@@ -27,8 +38,8 @@ export const DEMO_ASSET = {
   facts: [
     { label: 'Type', value: 'Villa · 4 BR' },
     { label: 'Built area', value: '420 m²' },
-    { label: 'Land plot', value: '1 200 m²' },
-    { label: 'Total shares', value: '1 000' },
+    { label: 'Land plot', value: '1,200 m²' },
+    { label: 'Total shares', value: totalSharesText },
   ],
 } as const;
 

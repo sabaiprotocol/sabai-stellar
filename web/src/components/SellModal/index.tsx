@@ -1,59 +1,59 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { TxFeedback } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Modal } from '@/components/UI/Modal';
+import { LoadError, Notice } from '@/components/UI/Notice';
+import { Stepper } from '@/components/UI/Stepper';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
+import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { saleCall } from '@/lib/calls';
-import { buybackQuote, formatXlm } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, fetchBuybackPool, type SaleState } from '@/lib/stellar';
+import { clampAmount, formatBps, formatXlm, plural } from '@/lib/format';
 import styles from './SellModal.module.scss';
 
 interface Props {
-  sale: SaleState | null;
   /** Shares the connected wallet holds - the stepper's upper bound. */
   owned: bigint;
-  onSold: () => void;
   onClose: () => void;
 }
 
-/** Sell shares back to the contract's buyback pool at the current price. */
-export function SellModal({ sale, owned, onSold, onClose }: Props) {
-  const { status, address } = useWallet();
+/** Sell shares back to the contract's buyback pool, at its discount to the price. */
+export function SellModal({ owned, onClose }: Props) {
+  const { address } = useWallet();
   const { state: sell, busy, label: txLabel, run } = useTxAction<number>();
-  const [amount, setAmount] = useState(1);
-  /** null while loading; the pool caps how much the contract can pay out. */
-  const [pool, setPool] = useState<bigint | null>(null);
+  const [dialled, setDialled] = useState(1);
 
   const max = Number(owned);
+  const amount = clampAmount(dialled, max);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchBuybackPool()
-      .then((p) => !cancelled && setPool(p))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const discountBps = DEPLOYMENT.asset.buybackDiscountBps;
-  const payoutStroops = sale ? buybackQuote(sale.priceStroops, BigInt(amount), discountBps) : null;
-  const payout = payoutStroops !== null ? formatXlm(payoutStroops) : null;
+  const sale = useSaleState().data ?? null;
+  /** The pool caps how much the contract can pay out. */
+  const poolQuery = useBuybackPool();
+  const pool = poolQuery.data ?? null;
+  // Asked of the contract rather than recomputed here: `sell` pays whatever
+  // `buyback_quote` returns, so this is the figure worth signing against.
+  const quoteQuery = useBuybackQuote(BigInt(amount));
+  const payoutStroops = quoteQuery.data ?? null;
 
   const submitSell = useCallback(async () => {
-    if (status !== 'connected' || !address || payoutStroops === null) return;
-    const hash = await run(
+    if (!address || payoutStroops === null) return;
+    await run(
       // The quote on the button, sent as the floor the contract enforces:
       // a price cut before this lands aborts instead of paying less.
       saleCall('sell', { seller: address, amount: BigInt(amount), min_payout: payoutStroops }),
       amount,
     );
-    if (hash) onSold();
-  }, [status, address, payoutStroops, amount, run, onSold]);
+  }, [address, payoutStroops, amount, run]);
+
   const poolTooSmall = pool !== null && payoutStroops !== null && payoutStroops > pool;
+  // The quote rounds down, and `sell` refuses a zero floor rather than take
+  // shares for nothing.
+  const worthless = payoutStroops === 0n;
+  const quoteError = payoutStroops === null ? readFailure(quoteQuery, 'the buyback quote') : null;
+  const poolError = pool === null ? readFailure(poolQuery, 'the buyback pool') : null;
 
   return (
     <Modal label='Sell shares back' className={styles.modal} busy={busy} onClose={onClose}>
@@ -76,61 +76,51 @@ export function SellModal({ sale, owned, onSold, onClose }: Props) {
 
       <div className={styles.amountRow}>
         <span className={styles.walletLabel}>Shares to sell</span>
-        <div className={styles.stepper}>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.max(1, a - 1))}
-            disabled={busy || amount <= 1}
-          >
-            −
-          </button>
-          <span>{amount}</span>
-          <button
-            type='button'
-            onClick={() => setAmount((a) => Math.min(max, a + 1))}
-            disabled={busy || amount >= max}
-          >
-            +
-          </button>
-        </div>
+        <Stepper
+          label='shares to sell'
+          value={amount}
+          max={max}
+          onChange={setDialled}
+          disabled={busy || max === 0}
+        />
       </div>
 
       <Button
         variant='gradient'
         onClick={submitSell}
         loading={busy}
-        disabled={busy || !sale || max === 0 || poolTooSmall}
+        disabled={busy || payoutStroops === null || worthless || amount === 0 || poolTooSmall}
       >
-        {txLabel ?? (payout ? `Sell for ${payout} XLM` : 'Loading…')}
+        {txLabel ??
+          (payoutStroops !== null ? `Sell for ${formatXlm(payoutStroops)} XLM` : 'Loading…')}
       </Button>
 
+      {quoteError && <LoadError message={quoteError} onRetry={quoteQuery.refetch} />}
+      {poolError && <LoadError message={poolError} onRetry={poolQuery.refetch} />}
+
       {poolTooSmall && (
-        <p className={styles.error}>
+        <Notice tone='error'>
           The buyback pool holds only {pool !== null ? formatXlm(pool) : '…'} XLM right now — reduce
           the amount or try later when the pool is refilled.
-        </p>
+        </Notice>
       )}
 
       <p className={styles.note}>
-        The issuer buys shares back at {(discountBps / 100).toFixed(discountBps % 100 ? 2 : 0)}%
-        below the primary price of {sale ? formatXlm(sale.priceStroops) : '…'} XLM, straight from
-        the on-chain buyback pool — shares return to the sale inventory, XLM reaches your wallet in
-        the same transaction. The discount is fixed at deployment and the admin cannot change it.
-        Sell on the secondary market instead if you want to set your own price.
+        The issuer buys shares back at {sale ? formatBps(sale.buybackDiscountBps) : '…'}% below the
+        primary price of {sale ? formatXlm(sale.priceStroops) : '…'} XLM, straight from the on-chain
+        buyback pool — shares return to the sale inventory, XLM reaches your wallet in the same
+        transaction. The discount is fixed at deployment and the admin cannot change it. Sell on the
+        secondary market instead if you want to set your own price.
       </p>
 
-      {sell.step === 'done' && (
-        <div className={styles.success}>
-          <p>
-            You sold <b>{sell.meta}</b> share{sell.meta > 1 ? 's' : ''} back for XLM.
-          </p>
-          <a href={`${EXPLORER}/tx/${sell.hash}`} target='_blank' rel='noreferrer'>
-            View the transaction on stellar.expert ↗
-          </a>
-        </div>
-      )}
-
-      {sell.step === 'error' && <p className={styles.error}>{sell.message}</p>}
+      <TxFeedback
+        state={sell}
+        success={(sold) => (
+          <>
+            You sold <b>{plural(sold, 'share')}</b> back for XLM.
+          </>
+        )}
+      />
     </Modal>
   );
 }

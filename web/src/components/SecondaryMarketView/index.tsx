@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AssetDetailsModal } from '@/components/AssetDetailsModal';
 import { BuyOrderModal } from '@/components/BuyOrderModal';
 import { ListSharesModal } from '@/components/ListSharesModal';
@@ -10,68 +10,26 @@ import { OrderBook } from '@/components/OrderBook';
 import { Button } from '@/components/UI/Button';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
+import { useExchangeConfig, useOrders, useSaleState } from '@/hooks/useChainData';
 import { stroopsToXlm } from '@/lib/format';
-import {
-  type ExchangeConfig,
-  fetchExchangeConfig,
-  fetchOrders,
-  fetchSaleState,
-  type Order,
-  type SaleState,
-} from '@/lib/stellar';
+import type { Order } from '@/lib/stellar';
 import styles from './SecondaryMarketView.module.scss';
-
-const REFRESH_MS = 30_000;
 
 /** P2P marketplace page:
  *  a card per asset with its order book inside, the full book below, and the
  *  contract-enforced trading rules last. Your own orders are excluded from
  *  the card (they live in the portfolio's My orders tab). */
 export function SecondaryMarketView() {
-  const { status, address, shareBalance, openConnectModal, refreshBalances } = useWallet();
-  const [config, setConfig] = useState<ExchangeConfig | null>(null);
+  const { status, address, shareBalance, openConnectModal } = useWallet();
+  const config = useExchangeConfig().data ?? null;
   /** null = loading. */
-  const [orders, setOrders] = useState<Order[] | null>(null);
+  const orders = useOrders().data ?? null;
   const [buying, setBuying] = useState<Order | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  /** Live sale state: the details modal, and the primary price shown next to
-   *  the best market bid so the two are always the same number. */
-  const [sale, setSale] = useState<SaleState | null>(null);
-  /** Bumped after any write so the book below reloads immediately. */
-  const [reload, setReload] = useState(0);
+  /** The primary price shown next to the best market bid. */
+  const sale = useSaleState().data ?? null;
   const router = useRouter();
-
-  const refresh = useCallback(() => {
-    fetchOrders()
-      .then(setOrders)
-      .catch(() => setOrders((prev) => prev ?? []));
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, REFRESH_MS);
-    return () => clearInterval(id);
-  }, [refresh]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchExchangeConfig()
-      .then((c) => !cancelled && setConfig(c))
-      .catch(() => {});
-    fetchSaleState()
-      .then((s) => !cancelled && setSale(s))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const onChanged = useCallback(() => {
-    refresh();
-    setReload((n) => n + 1);
-    refreshBalances();
-  }, [refresh, refreshBalances]);
 
   const owned = shareBalance ?? 0n;
   const connected = status === 'connected';
@@ -128,7 +86,7 @@ export function SecondaryMarketView() {
         </p>
       )}
 
-      <OrderBook reloadKey={reload} onChanged={onChanged} />
+      <OrderBook />
 
       <section className={styles.rules}>
         <h3 className={styles.rulesTitle}>Market rules · enforced by the exchange contract</h3>
@@ -161,13 +119,9 @@ export function SecondaryMarketView() {
         </p>
       </section>
 
-      {listOpen && (
-        <ListSharesModal owned={owned} onListed={onChanged} onClose={() => setListOpen(false)} />
-      )}
-      {buying && (
-        <BuyOrderModal order={buying} onBought={onChanged} onClose={() => setBuying(null)} />
-      )}
-      {detailsOpen && <AssetDetailsModal sale={sale} onClose={() => setDetailsOpen(false)} />}
+      {listOpen && <ListSharesModal owned={owned} onClose={() => setListOpen(false)} />}
+      {buying && <BuyOrderModal order={buying} onClose={() => setBuying(null)} />}
+      {detailsOpen && <AssetDetailsModal onClose={() => setDetailsOpen(false)} />}
     </main>
   );
 }

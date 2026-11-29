@@ -12,6 +12,7 @@ export function HeaderWallet() {
     restoring,
     xlmBalance,
     shareBalance,
+    balanceError,
     openConnectModal,
     openAccountModal,
   } = useWallet();
@@ -27,13 +28,20 @@ export function HeaderWallet() {
       <button
         type='button'
         className={styles.chip}
-        title={address}
+        title={balanceError ? `${address} - ${balanceError}` : address}
         onClick={openAccountModal}
         aria-label='Connected wallet — open account menu'
       >
         <span className={styles.balances}>
           <span className={styles.balance}>
-            {xlmBalance === null ? '0' : formatAmount(Number(xlmBalance).toFixed(2))}
+            {/* An unfunded account holds nothing; one not read yet is not known to. */}
+            {xlmBalance === undefined
+              ? balanceError
+                ? '?'
+                : '…'
+              : xlmBalance === null
+                ? '0'
+                : formatAmount(Number(xlmBalance).toFixed(2))}
             <i>XLM</i>
           </span>
           {shareBalance !== null && shareBalance > 0n && (

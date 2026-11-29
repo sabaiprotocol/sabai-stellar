@@ -3,8 +3,8 @@ import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
+import { Providers } from '@/components/Providers';
 import { Sidebar } from '@/components/Sidebar';
-import { WalletProvider } from '@/components/WalletProvider';
 import { STORAGE_KEYS } from '@/config/storage';
 import '@/styles/global.scss';
 
@@ -62,14 +62,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body className={inter.variable}>
-        <WalletProvider>
+        <Providers>
           <div className='page'>
             <Sidebar />
             <Header />
             {children}
             <Footer />
           </div>
-        </WalletProvider>
+        </Providers>
       </body>
     </html>
   );

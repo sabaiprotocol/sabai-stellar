@@ -8,14 +8,14 @@ import { DocumentsList } from '@/components/DocumentsList';
 import { TabPanel, TabsNav } from '@/components/TabsNav';
 import { Icon } from '@/components/UI/Icon';
 import { Modal } from '@/components/UI/Modal';
-import { DEMO_ASSET } from '@/config/asset';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { type DemoDocument, DOCUMENTS } from '@/config/documents';
+import { useSaleState } from '@/hooks/useChainData';
 import { formatAmount, formatXlm } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, fetchTerms, type SaleState, type Terms } from '@/lib/stellar';
+import { DEPLOYMENT, EXPLORER, fetchTerms, type Terms } from '@/lib/stellar';
 import styles from './AssetDetailsModal.module.scss';
 
 interface Props {
-  sale: SaleState | null;
   onClose: () => void;
 }
 
@@ -58,7 +58,8 @@ const CONTRACTS: { name: string; id: string; wasm?: string }[] = [
 ];
 
 /** Asset overview: gallery, header, tabs, and a document reader on top. */
-export function AssetDetailsModal({ sale, onClose }: Props) {
+export function AssetDetailsModal({ onClose }: Props) {
+  const sale = useSaleState().data ?? null;
   const [tab, setTab] = useState<TabValue>('description');
   const [doc, setDoc] = useState<DemoDocument | null>(null);
   const [terms, setTerms] = useState<Terms | null>(null);
@@ -77,7 +78,7 @@ export function AssetDetailsModal({ sale, onClose }: Props) {
     };
   }, []);
 
-  const totalShares = BigInt(DEPLOYMENT.asset.totalShares);
+  const totalShares = TOTAL_SHARES;
   const valuation = sale ? formatXlm(sale.priceStroops * totalShares) : null;
 
   return (
