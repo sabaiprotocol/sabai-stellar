@@ -24,9 +24,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Address, Keypair, nativeToScVal, type rpc, xdr } from '@stellar/stellar-sdk';
 import {
+  contractLink,
   EXCHANGE_MAX_RATE_STROOPS,
   EXCHANGE_MIN_RATE_STROOPS,
-  EXPLORER,
   fundViaFriendbot,
   kycProviderKeypair,
   loadEnv,
@@ -35,6 +35,7 @@ import {
   readDeployment,
   SHARE_PRICE_STROOPS,
   treasuryKeypair,
+  txLink,
 } from './lib.ts';
 import { FeeLog, invoke, server, view, xlm } from './tx.ts';
 
@@ -217,7 +218,7 @@ async function main(): Promise<void> {
         signers: [provider],
       }),
     );
-    console.log(`  ${holders.length} investors admitted: ${EXPLORER}/tx/${admitted.hash}`);
+    console.log(`  ${holders.length} investors admitted: ${txLink(admitted.hash)}`);
   }
 
   // 3 ------------------------------------------------------------------ //
@@ -335,9 +336,7 @@ async function main(): Promise<void> {
         signers: [treasury],
       }),
     );
-    console.log(
-      `  ${xlm(pooled)} -> ${xlm(BUYBACK_FLOOR_STROOPS)} XLM: ${EXPLORER}/tx/${sent.hash}`,
-    );
+    console.log(`  ${xlm(pooled)} -> ${xlm(BUYBACK_FLOOR_STROOPS)} XLM: ${txLink(sent.hash)}`);
   } else {
     console.log(`  ${xlm(pooled)} XLM already there, nothing to top up`);
   }
@@ -360,7 +359,7 @@ async function main(): Promise<void> {
       signers: [operator],
     }),
   );
-  console.log(`  ${xlm(RENT_ROUND_STROOPS)} XLM: ${EXPLORER}/tx/${deposited.hash}`);
+  console.log(`  ${xlm(RENT_ROUND_STROOPS)} XLM: ${txLink(deposited.hash)}`);
 
   // A few claims, so the feed shows income being taken and not only paid in.
   for (const h of holders.slice(0, 3)) {
@@ -409,7 +408,7 @@ async function main(): Promise<void> {
   console.log(`  open orders       ${book.length}`);
   console.log(`  reward pool       ${xlm(pool)} XLM vs ${xlm(outstanding)} outstanding`);
   console.log(`  keys              deployments/demo-wallets.json (gitignored)`);
-  console.log(`\n  ${EXPLORER}/contract/${d.contracts.assetSale}`);
+  console.log(`\n  ${contractLink(d.contracts.assetSale)}`);
   fees.print();
   console.log('\nRecord the demo soon: the activity feed only reaches as far back as RPC keeps.');
 }

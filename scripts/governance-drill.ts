@@ -23,13 +23,14 @@ import { Address, Keypair, nativeToScVal, type xdr } from '@stellar/stellar-sdk'
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
+  accountLink,
   adminQuorum,
   adminSingleSigner,
-  EXPLORER,
   fundViaFriendbot,
   loadEnv,
   operatorKeypair,
   readDeployment,
+  txLink,
 } from './lib.ts';
 import {
   FeeLog,
@@ -61,7 +62,7 @@ async function main(): Promise<void> {
   const adminScVal = Address.fromString(env.adminPublic).toScVal();
   const operatorScVal = Address.fromString(env.operatorPublic).toScVal();
 
-  console.log(`Admin account: ${EXPLORER}/account/${env.adminPublic}`);
+  console.log(`Admin account: ${accountLink(env.adminPublic)}`);
   console.log(`Operator:      ${env.operatorPublic}`);
   if ((await read(d.contracts.registry, 'admin')) !== env.adminPublic) {
     throw new Error('the registry does not name ADMIN_PUBLIC as its admin');
@@ -243,7 +244,7 @@ async function main(): Promise<void> {
     `upgrade (${ADMIN_QUORUM}/${ADMIN_SIGNER_COUNT})`,
     await asAdmin(d.contracts.registry, 'upgrade', [wasmHash]),
   );
-  console.log(`  ${EXPLORER}/tx/${upgraded.hash}`);
+  console.log(`  ${txLink(upgraded.hash)}`);
 
   const after = {
     admin: await read(d.contracts.registry, 'admin'),

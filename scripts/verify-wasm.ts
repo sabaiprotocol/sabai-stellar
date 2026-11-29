@@ -9,8 +9,9 @@
  *
  *   stellar contract build && npm run verify-wasm
  */
-import { Contract, rpc, xdr } from '@stellar/stellar-sdk';
-import { RPC_URL, readDeployment, WASM_DIR, wasmHash } from './lib.ts';
+import { Contract, type rpc, xdr } from '@stellar/stellar-sdk';
+import { readDeployment, WASM_DIR, wasmHash } from './lib.ts';
+import { server as rpcServer } from './tx.ts';
 
 type ContractKey = keyof ReturnType<typeof readDeployment>['contracts'] &
   keyof ReturnType<typeof readDeployment>['wasmHashes'];
@@ -39,7 +40,7 @@ async function onChainWasmHash(server: rpc.Server, contractId: string): Promise<
 
 async function main(): Promise<void> {
   const d = readDeployment();
-  const server = new rpc.Server(RPC_URL);
+  const server = rpcServer();
 
   console.log(`Network: ${d.network} (protocol ${d.protocolVersion})`);
   console.log(`Local artifacts: ${WASM_DIR}\n`);

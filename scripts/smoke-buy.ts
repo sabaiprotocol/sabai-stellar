@@ -12,12 +12,12 @@
  */
 import { Address, Keypair, nativeToScVal, type rpc, type xdr } from '@stellar/stellar-sdk';
 import {
-  EXPLORER,
   fundViaFriendbot,
   kycProviderKeypair,
   optionalKeypair,
   REWARD_ROUND_STROOPS,
   readDeployment,
+  txLink,
 } from './lib.ts';
 import { FeeLog, server as rpcServer, invoke as send, xlm as stroopsToXlm, view } from './tx.ts';
 
@@ -312,8 +312,8 @@ async function main(): Promise<void> {
   }
 
   console.log('\nSMOKE LIFECYCLE OK: register, buy, sell, claim, list, partial fill, cancel');
-  console.log(`Buy tx: ${EXPLORER}/tx/${buyHash}`);
-  console.log(`P2P swap tx: ${EXPLORER}/tx/${swapHash}`);
+  console.log(`Buy tx: ${txLink(buyHash)}`);
+  console.log(`P2P swap tx: ${txLink(swapHash)}`);
 
   fees.print(true);
 }

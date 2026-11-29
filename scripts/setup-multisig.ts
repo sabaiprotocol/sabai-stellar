@@ -25,22 +25,23 @@
  * recording of the demo.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Horizon, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
+  accountLink,
   ENV_FILE,
-  EXPLORER,
   envValue,
   fundViaFriendbot,
   keypairFrom,
   loadDotenv,
+  network,
   publicKeyFrom,
+  txLink,
   upsertEnvText,
   writeFileAtomic,
 } from './lib.ts';
 
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 /** Enough for fees on the admin's own transactions; friendbot gives 10 000. */
 const BASE_FEE_MULTIPLIER = 100;
 
@@ -116,7 +117,8 @@ async function ensureFunded(horizon: Horizon.Server, publicKey: string): Promise
 export async function runSetupMultisig(): Promise<void> {
   loadDotenv();
 
-  const horizon = new Horizon.Server(HORIZON_URL);
+  const { horizonUrl, passphrase } = network();
+  const horizon = new Horizon.Server(horizonUrl, { allowHttp: horizonUrl.startsWith('http://') });
 
   // Decided before anything is generated: is this a `.env` nobody has
   // deployed from yet?
@@ -196,7 +198,7 @@ export async function runSetupMultisig(): Promise<void> {
   console.log(`\nMaking it ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}, in one transaction...`);
   const builder = new TransactionBuilder(account, {
     fee: (BASE_FEE_MULTIPLIER * 100).toString(),
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: passphrase,
   });
   for (const s of signers) {
     builder.addOperation(
@@ -218,14 +220,14 @@ export async function runSetupMultisig(): Promise<void> {
   const tx = builder.setTimeout(60).build();
   tx.sign(admin.keypair);
   const result = await horizon.submitTransaction(tx);
-  console.log(`  ${EXPLORER}/tx/${result.hash}`);
+  console.log(`  ${txLink(result.hash)}`);
 
   report(await horizon.loadAccount(adminAddress));
 }
 
 function report(account: Horizon.AccountResponse): void {
   console.log('\nAdmin account, as the network now sees it');
-  console.log(`  ${EXPLORER}/account/${account.accountId()}`);
+  console.log(`  ${accountLink(account.accountId())}`);
   console.log(
     `  thresholds  low ${account.thresholds.low_threshold} / med ${account.thresholds.med_threshold} / high ${account.thresholds.high_threshold}`,
   );

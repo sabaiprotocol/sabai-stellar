@@ -28,11 +28,10 @@ import {
   ADMIN_SIGNER_COUNT,
   adminQuorum,
   buildContracts,
-  EXPLORER,
   loadEnv,
-  NETWORK,
   readDeployment,
   stellar,
+  txLink,
   WASM_DIR,
   wasmHash,
   writeDeployment,
@@ -133,8 +132,6 @@ async function main(): Promise<void> {
       join(WASM_DIR, ARTIFACTS[key]),
       '--source-account',
       env.deployerSecret,
-      '--network',
-      NETWORK,
     ]);
     if (uploaded !== local) {
       throw new Error(`the network stored ${uploaded}, the local artifact hashes to ${local}`);
@@ -148,7 +145,7 @@ async function main(): Promise<void> {
       signers: adminQuorum(env),
     });
     console.log(
-      `  upgraded, ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}: ${EXPLORER}/tx/${sent.hash} (${xlm(sent.feeCharged)} XLM)`,
+      `  upgraded, ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}: ${txLink(sent.hash)} (${xlm(sent.feeCharged)} XLM)`,
     );
 
     const after = await onChainHash(rpcServer, contractId);

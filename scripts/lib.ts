@@ -3,20 +3,204 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
+import { Keypair, Networks, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 import dotenv from 'dotenv';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CONTRACTS_DIR = join(ROOT, 'contracts');
 export const WASM_DIR = join(CONTRACTS_DIR, 'target', 'wasm32v1-none', 'release');
-export const DEPLOYMENTS_FILE = join(ROOT, 'deployments', 'testnet.json');
 export const ENV_FILE = join(ROOT, '.env');
 
-export const NETWORK = 'testnet';
-export const RPC_URL = 'https://soroban-testnet.stellar.org';
-export const FRIENDBOT_URL = 'https://friendbot.stellar.org';
-export const EXPLORER = 'https://stellar.expert/explorer/testnet';
+/** Where a variable is read from: `process.env` in the scripts, a plain object in the tests. */
+export type EnvSource = Readonly<Record<string, string | undefined>>;
 
+/** Which network the scripts talk to, and where its record of deployed contracts lives. */
+export interface Network {
+  /** Label recorded in the deployment file, and that file's name. */
+  name: string;
+  rpcUrl: string;
+  passphrase: string;
+  horizonUrl: string;
+  friendbotUrl: string;
+  /** Base URL of a block explorer for this network; links are built on it. */
+  explorerUrl: string;
+}
+
+/** The public demo, and what every script uses when nothing says otherwise. */
+export const TESTNET: Network = {
+  name: 'testnet',
+  rpcUrl: 'https://soroban-testnet.stellar.org',
+  passphrase: Networks.TESTNET,
+  horizonUrl: 'https://horizon-testnet.stellar.org',
+  friendbotUrl: 'https://friendbot.stellar.org',
+  explorerUrl: 'https://stellar.expert/explorer/testnet',
+};
+
+/**
+ * The network, from the environment, with testnet as the default.
+ *
+ *   STELLAR_NETWORK             label, and the name of deployments/<label>.json
+ *   STELLAR_RPC_URL             Soroban RPC endpoint
+ *   STELLAR_NETWORK_PASSPHRASE  what transactions are signed for
+ *   STELLAR_HORIZON_URL         only `setup-multisig` uses Horizon
+ *   STELLAR_FRIENDBOT_URL
+ *   STELLAR_EXPLORER_URL
+ *
+ * The first three are the names stellar-cli reads for the same settings, so
+ * the CLI steps and the SDK steps of one run cannot be pointed at two
+ * different networks.
+ *
+ * Three combinations are refused rather than guessed at. An RPC URL without a
+ * passphrase (or the reverse) signs for one network and submits to another,
+ * which surfaces as `txBadAuth` on a transaction that was signed correctly. A
+ * non-testnet passphrase under the label `testnet` would overwrite the public
+ * demo's record with the addresses of a local sandbox. And the public network
+ * is refused outright: these scripts fund accounts from friendbot and keep
+ * every key in one file, which is a demo's set-up and not a production one.
+ */
+export function networkFrom(source: EnvSource): Network {
+  const read = (name: string): string | undefined => source[name]?.trim() || undefined;
+  const rpcUrl = read('STELLAR_RPC_URL');
+  const passphrase = read('STELLAR_NETWORK_PASSPHRASE');
+  if (Boolean(rpcUrl) !== Boolean(passphrase)) {
+    throw new Error(
+      'STELLAR_RPC_URL and STELLAR_NETWORK_PASSPHRASE have to be set together, or not at all',
+    );
+  }
+  const name = read('STELLAR_NETWORK') ?? TESTNET.name;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    throw new Error('STELLAR_NETWORK has to be a short lower-case label such as "local"');
+  }
+  if (passphrase === Networks.PUBLIC) {
+    throw new Error(
+      'STELLAR_NETWORK_PASSPHRASE is the public network. These scripts are testnet tooling - ' +
+        'friendbot funding, every key in one .env - and refuse to run against mainnet',
+    );
+  }
+  if (passphrase && passphrase !== TESTNET.passphrase && name === TESTNET.name) {
+    throw new Error(
+      'STELLAR_NETWORK_PASSPHRASE is not testnet, so STELLAR_NETWORK has to name the network ' +
+        '(for example "local") - otherwise deployments/testnet.json would be overwritten',
+    );
+  }
+  for (const variable of [
+    'STELLAR_RPC_URL',
+    'STELLAR_HORIZON_URL',
+    'STELLAR_FRIENDBOT_URL',
+    'STELLAR_EXPLORER_URL',
+  ]) {
+    const value = read(variable);
+    if (value && !(/^https?:\/\//.test(value) && URL.canParse(value))) {
+      throw new Error(`${variable} is not an http(s) URL`);
+    }
+  }
+  return {
+    name,
+    rpcUrl: rpcUrl ?? TESTNET.rpcUrl,
+    passphrase: passphrase ?? TESTNET.passphrase,
+    horizonUrl: read('STELLAR_HORIZON_URL') ?? TESTNET.horizonUrl,
+    friendbotUrl: read('STELLAR_FRIENDBOT_URL') ?? TESTNET.friendbotUrl,
+    explorerUrl: (read('STELLAR_EXPLORER_URL') ?? TESTNET.explorerUrl).replace(/\/+$/, ''),
+  };
+}
+
+let cachedNetwork: Network | undefined;
+
+/** The network this run is against. Reads `.env` on first use. */
+export function network(): Network {
+  if (!cachedNetwork) {
+    loadDotenv();
+    cachedNetwork = networkFrom(process.env);
+  }
+  return cachedNetwork;
+}
+
+/** The record of what is deployed on the current network. */
+export function deploymentsFile(): string {
+  return join(ROOT, 'deployments', `${network().name}.json`);
+}
+
+export const txLink = (hash: string): string => `${network().explorerUrl}/tx/${hash}`;
+export const contractLink = (id: string): string => `${network().explorerUrl}/contract/${id}`;
+export const accountLink = (address: string): string =>
+  `${network().explorerUrl}/account/${address}`;
+
+/**
+ * What went wrong, as one line of text.
+ *
+ * Not everything thrown here is an `Error`: the SDK rejects with the bare
+ * JSON-RPC error object (`{ code, message }`) when the RPC server answers with
+ * one, and printing that directly gives `[object Object]` or a dump.
+ */
+export function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'object' && e !== null && 'message' in e) {
+    const { code, message } = e as { code?: unknown; message?: unknown };
+    return typeof code === 'number' ? `${String(message)} (RPC error ${code})` : String(message);
+  }
+  return String(e);
+}
+
+export interface RetryOptions {
+  /** Total tries, the first included. */
+  attempts?: number;
+  /** Wait before the second try; doubles after each one. */
+  baseDelayMs?: number;
+  /** Give up on one try after this long. Unset: wait for it indefinitely. */
+  timeoutMs?: number;
+  /** Is this failure worth another try? Default: every failure is. */
+  retryable?: (e: unknown) => boolean;
+  /** Injected by the tests, so they do not actually wait. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Run something that talks to the network, with a bounded number of retries.
+ *
+ * Bounded in both directions: a fixed number of tries with a doubling pause
+ * between them, and an optional ceiling on each try, so neither a dead
+ * endpoint nor a hung connection can hold a script open. Only for calls that
+ * are safe to repeat - reads, and submissions the network deduplicates.
+ */
+export async function withRetry<T>(
+  label: string,
+  run: () => Promise<T>,
+  options: RetryOptions = {},
+): Promise<T> {
+  const { attempts = 4, baseDelayMs = 1000, timeoutMs, retryable = () => true } = options;
+  const pause = options.sleep ?? sleep;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await (timeoutMs === undefined ? run() : withTimeout(label, run(), timeoutMs));
+    } catch (e) {
+      if (!retryable(e)) throw e;
+      if (attempt >= attempts) {
+        throw new Error(`${label} failed after ${attempts} attempts: ${errorMessage(e)}`, {
+          cause: e,
+        });
+      }
+      await pause(baseDelayMs * 2 ** (attempt - 1));
+    }
+  }
+}
+
+/** Reject if a promise has not settled in time. The timer never outlives the promise. */
+export async function withTimeout<T>(label: string, promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long one HTTP request to friendbot or an RPC endpoint may take. */
+export const REQUEST_TIMEOUT_MS = 30_000;
 // Demo asset (fictional - see README compliance disclaimer)
 export const ASSET_NAME = 'Sabai Lagoon Residence No. 1';
 export const ASSET_SYMBOL = 'SLR1';
@@ -142,9 +326,6 @@ export interface Env {
   /** Set only when the provider is a separate key from the deployer. */
   kycProviderSecret: string | null;
 }
-
-/** Where a variable is read from: `process.env` in the scripts, a plain object in the tests. */
-export type EnvSource = Readonly<Record<string, string | undefined>>;
 
 /**
  * `S...` and `G...`, the way a template spells "put a key here".
@@ -405,6 +586,7 @@ export function stellar(args: string[], opts: { quiet?: boolean; cwd?: string } 
       encoding: 'utf8',
       cwd: opts.cwd ?? ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: cliEnvironment(),
     }).trim();
   } catch (e) {
     const err = e as { message?: string; stderr?: string | Buffer };
@@ -413,6 +595,28 @@ export function stellar(args: string[], opts: { quiet?: boolean; cwd?: string } 
       `${maskSeeds(err.message ?? 'stellar CLI failed')}${stderr ? `\n${stderr}` : ''}`,
     );
   }
+}
+
+/**
+ * The environment the CLI runs in: this process's, with the network spelled
+ * out as an RPC URL and a passphrase.
+ *
+ * The CLI reads both from these variables, and given both it ignores any
+ * network NAME - so it is pointed at exactly the endpoint the SDK half of the
+ * same script is using, rather than at whatever `testnet` happens to mean in
+ * the CLI's own config on this machine. `STELLAR_NETWORK` is removed for the
+ * same reason: here it is a label for the deployment file, and the CLI would
+ * try to look it up as one of its configured networks.
+ */
+function cliEnvironment(): NodeJS.ProcessEnv {
+  const { rpcUrl, passphrase } = network();
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    STELLAR_RPC_URL: rpcUrl,
+    STELLAR_NETWORK_PASSPHRASE: passphrase,
+  };
+  delete env.STELLAR_NETWORK;
+  return env;
 }
 
 /** `stellar contract build` must run inside the Cargo workspace. */
@@ -476,9 +680,20 @@ export function termsScVal(): xdr.ScVal {
   ]);
 }
 
+/**
+ * Ask friendbot to create and fund an account.
+ *
+ * The response is handed back whatever its status, because callers disagree
+ * about what a refusal means - "already funded" is an error to one and the
+ * expected answer to another. Only a request that got no answer at all is
+ * retried here.
+ */
 export function fundViaFriendbot(publicKey: string): Promise<Response> {
   console.log(`  friendbot → ${publicKey}`);
-  return fetch(`${FRIENDBOT_URL}?addr=${encodeURIComponent(publicKey)}`);
+  const url = `${network().friendbotUrl}?addr=${encodeURIComponent(publicKey)}`;
+  return withRetry('friendbot', () =>
+    fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }),
+  );
 }
 
 export interface Deployment {
@@ -529,14 +744,16 @@ export interface Deployment {
 }
 
 export function writeDeployment(d: Deployment): void {
-  mkdirSync(dirname(DEPLOYMENTS_FILE), { recursive: true });
-  writeFileSync(DEPLOYMENTS_FILE, `${JSON.stringify(d, null, 2)}\n`);
-  console.log(`\nDeployment written → ${DEPLOYMENTS_FILE}`);
+  const file = deploymentsFile();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(d, null, 2)}\n`);
+  console.log(`\nDeployment written → ${file}`);
 }
 
 export function readDeployment(): Deployment {
-  if (!existsSync(DEPLOYMENTS_FILE)) {
-    throw new Error(`${DEPLOYMENTS_FILE} not found — run \`npm run deploy\` first`);
+  const file = deploymentsFile();
+  if (!existsSync(file)) {
+    throw new Error(`${file} not found — run \`npm run deploy\` first`);
   }
-  return JSON.parse(readFileSync(DEPLOYMENTS_FILE, 'utf8')) as Deployment;
+  return JSON.parse(readFileSync(file, 'utf8')) as Deployment;
 }

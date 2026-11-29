@@ -35,24 +35,25 @@
  * deployments/testnet.json (old contracts simply stop being referenced).
  */
 import { join } from 'node:path';
-import { Address, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, nativeToScVal, type rpc, type xdr } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   ASSET_NAME,
   ASSET_SYMBOL,
   ASSET_TERMS,
+  accountLink,
   adminQuorum,
   BUYBACK_DISCOUNT_BPS,
   buildContracts,
+  contractLink,
   type Env,
   EXCHANGE_COMMISSION_BPS,
   EXCHANGE_MAX_RATE_STROOPS,
   EXCHANGE_MIN_RATE_STROOPS,
-  EXPLORER,
+  errorMessage,
   loadEnv,
-  NETWORK,
-  RPC_URL,
+  network,
   SALE_COMMISSION_BPS,
   SALE_TRANCHE,
   SHARE_PRICE_STROOPS,
@@ -62,6 +63,7 @@ import {
   termsScVal,
   WASM_DIR,
   wasmHash,
+  withRetry,
   writeDeployment,
 } from './lib.ts';
 import { invoke, server, view } from './tx.ts';
@@ -74,17 +76,12 @@ const TOTAL_STEPS = 16;
  * hiccup throw here would discard the only machine-readable note of what was
  * just created.
  */
-async function protocolVersion(): Promise<number> {
+async function protocolVersion(rpcServer: rpc.Server): Promise<number> {
   try {
-    const res = await fetch(RPC_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getVersionInfo' }),
-    });
-    const body = (await res.json()) as { result?: { protocolVersion?: number } };
-    return body.result?.protocolVersion ?? 0;
-  } catch {
-    console.warn('  could not read the protocol version from RPC, recording 0');
+    const info = await withRetry('getVersionInfo', () => rpcServer.getVersionInfo());
+    return info.protocolVersion;
+  } catch (e) {
+    console.warn(`  could not read the protocol version from RPC, recording 0: ${errorMessage(e)}`);
     return 0;
   }
 }
@@ -92,6 +89,7 @@ async function protocolVersion(): Promise<number> {
 export async function runDeploy(): Promise<void> {
   const env = loadEnv();
   const rpcServer = server();
+  console.log(`Network: ${network().name} (${network().rpcUrl})`);
 
   /** An admin call: sourced by the multisig account, signed by a quorum of it. */
   const asAdmin = async (
@@ -112,8 +110,11 @@ export async function runDeploy(): Promise<void> {
   console.log(`1/${TOTAL_STEPS} Building contracts (wasm release)...`);
   buildContracts();
 
+  // Derived, not looked up: the id of the native asset's contract is a hash of
+  // the network passphrase, so it needs neither the CLI nor a round trip.
   console.log(`2/${TOTAL_STEPS} Resolving native XLM SAC address...`);
-  const nativeSac = stellar(['contract', 'id', 'asset', '--asset', 'native', '--network', NETWORK]);
+  const nativeSac = Asset.native().contractId(network().passphrase);
+  console.log(`  ${nativeSac}`);
 
   console.log(`3/${TOTAL_STEPS} Deploying compliance-registry (shared across all assets)...`);
   const registry = deployContract(env, 'compliance_registry.wasm', [
@@ -269,8 +270,6 @@ export async function runDeploy(): Promise<void> {
     shareToken,
     '--source-account',
     env.treasurySecret,
-    '--network',
-    NETWORK,
     '--',
     'transfer',
     '--from',
@@ -303,8 +302,6 @@ export async function runDeploy(): Promise<void> {
     assetSale,
     '--source-account',
     env.deployerSecret,
-    '--network',
-    NETWORK,
     '--',
     'fund_buyback',
     '--from',
@@ -315,8 +312,8 @@ export async function runDeploy(): Promise<void> {
 
   console.log(`16/${TOTAL_STEPS} Writing deployments/testnet.json...`);
   writeDeployment({
-    network: NETWORK,
-    protocolVersion: await protocolVersion(),
+    network: network().name,
+    protocolVersion: await protocolVersion(rpcServer),
     updatedAt: new Date().toISOString(),
     asset: {
       name: ASSET_NAME,
@@ -336,15 +333,15 @@ export async function runDeploy(): Promise<void> {
     governance: {
       quorum: ADMIN_QUORUM,
       signers: ADMIN_SIGNER_COUNT,
-      adminAccountLink: `${EXPLORER}/account/${env.adminPublic}`,
+      adminAccountLink: `${accountLink(env.adminPublic)}`,
     },
     contracts: { registry, shareToken, assetSale, exchange, rewards, nativeSac },
     links: {
-      registry: `${EXPLORER}/contract/${registry}`,
-      shareToken: `${EXPLORER}/contract/${shareToken}`,
-      assetSale: `${EXPLORER}/contract/${assetSale}`,
-      exchange: `${EXPLORER}/contract/${exchange}`,
-      rewards: `${EXPLORER}/contract/${rewards}`,
+      registry: `${contractLink(registry)}`,
+      shareToken: `${contractLink(shareToken)}`,
+      assetSale: `${contractLink(assetSale)}`,
+      exchange: `${contractLink(exchange)}`,
+      rewards: `${contractLink(rewards)}`,
     },
     wasmHashes: {
       registry: wasmHash('compliance_registry.wasm'),
@@ -362,7 +359,7 @@ export async function runDeploy(): Promise<void> {
 
   console.log('\nDone. Explorer:');
   console.log(
-    `  admin account (${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}): ${EXPLORER}/account/${env.adminPublic}`,
+    `  admin account (${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}): ${accountLink(env.adminPublic)}`,
   );
   for (const [name, id] of [
     ['compliance-registry', registry],
@@ -371,7 +368,7 @@ export async function runDeploy(): Promise<void> {
     ['asset-exchange', exchange],
     ['rewards-distributor', rewards],
   ] as const) {
-    console.log(`  ${name.padEnd(20)}${EXPLORER}/contract/${id}`);
+    console.log(`  ${name.padEnd(20)}${contractLink(id)}`);
   }
   console.log('  rewards hook        share-token -> rewards-distributor, wired and read back');
   console.log(
@@ -389,8 +386,6 @@ function deployContract(env: Env, wasm: string, constructorArgs: string[]): stri
     join(WASM_DIR, wasm),
     '--source-account',
     env.deployerSecret,
-    '--network',
-    NETWORK,
     '--',
     ...constructorArgs,
   ]);
@@ -398,7 +393,7 @@ function deployContract(env: Env, wasm: string, constructorArgs: string[]): stri
 
 if (process.argv[1]?.endsWith('deploy.ts')) {
   runDeploy().catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
+    console.error(errorMessage(e));
     process.exit(1);
   });
 }

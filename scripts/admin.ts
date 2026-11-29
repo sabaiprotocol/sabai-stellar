@@ -26,11 +26,11 @@ import {
   ADMIN_SIGNER_COUNT,
   ASSET_TERMS,
   adminQuorum,
-  EXPLORER,
   loadEnv,
   readDeployment,
   sha256Bundle,
   termsScVal,
+  txLink,
 } from './lib.ts';
 import { invoke, server, view, xlm } from './tx.ts';
 
@@ -185,7 +185,7 @@ async function main(): Promise<void> {
       source: env.adminPublic,
       signers: adminQuorum(env),
     });
-    console.log(`  ${contractId}  ${EXPLORER}/tx/${sent.hash} (${xlm(sent.feeCharged)} XLM)`);
+    console.log(`  ${contractId}  ${txLink(sent.hash)} (${xlm(sent.feeCharged)} XLM)`);
   }
   if (call.method === 'transfer_admin') {
     console.log('\nNamed, not in force. The successor has to call accept_admin itself.');

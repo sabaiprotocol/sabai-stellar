@@ -25,7 +25,7 @@
  * does. The failure message says so.
  */
 import { Address, nativeToScVal } from '@stellar/stellar-sdk';
-import { EXPLORER, loadEnv, operatorKeypair, REWARD_ROUND_STROOPS, readDeployment } from './lib.ts';
+import { loadEnv, operatorKeypair, REWARD_ROUND_STROOPS, readDeployment, txLink } from './lib.ts';
 import { invoke, server, xlm } from './tx.ts';
 
 const STROOPS_IN_XLM = 10_000_000n;
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
     ],
     signers: [operatorKeypair(env)],
   });
-  console.log(`  ${EXPLORER}/tx/${sent.hash} (fee ${xlm(sent.feeCharged)} XLM)`);
+  console.log(`  ${txLink(sent.hash)} (fee ${xlm(sent.feeCharged)} XLM)`);
   console.log('Done. Holders settled before this ledger can claim their share.');
 }
 

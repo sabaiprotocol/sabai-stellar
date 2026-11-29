@@ -27,13 +27,13 @@
 import { Address, Keypair, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import {
   adminQuorum,
-  EXPLORER,
   fundViaFriendbot,
   kycProviderKeypair,
   loadEnv,
   operatorKeypair,
   readDeployment,
   treasuryKeypair,
+  txLink,
 } from './lib.ts';
 import { FeeLog, invoke, mustFail, server, view, xlm } from './tx.ts';
 
@@ -179,7 +179,7 @@ async function main(): Promise<void> {
   if (after - before !== SHARES) throw new Error('shares did not land in the treasury');
   console.log(`  ${SHARES} ${d.asset.symbol} moved to custody without the holder signing`);
   console.log(`  destination is fixed at deployment: ${treasury}`);
-  console.log(`  ${EXPLORER}/tx/${revoked.hash}`);
+  console.log(`  ${txLink(revoked.hash)}`);
 
   // Put the inventory back, so running the drill does not quietly shrink the
   // number of shares the demo has left to sell. Custody signs for itself, the
