@@ -3,13 +3,19 @@
  *
  * Steps: build wasm -> deploy the compliance registry -> deploy share-token,
  * asset-sale, rewards-distributor and asset-exchange against it -> point every
- * contract's operator role at the hot key -> record the legal terms -> admit
- * the addresses that hold shares as participants -> issue the shares into the
- * treasury -> move a tranche from there into the sale contract -> enable the
- * sale -> seed the buyback pool -> write deployments/testnet.json.
+ * contract's operator role at the hot key -> wire the share token's rewards
+ * hook to the distributor -> record the legal terms -> admit the addresses that
+ * hold shares as participants -> issue the shares into the treasury -> move a
+ * tranche from there into the sale contract -> enable the sale -> seed the
+ * buyback pool -> write deployments/testnet.json.
  *
- * Order matters: nothing can hold shares before the registry admits it, so the
- * registry goes up first and the participants are set before the issuance.
+ * Order matters twice. Nothing can hold shares before the registry admits it,
+ * so the registry goes up first and the participants are set before the
+ * issuance. And the rewards hook is wired before the issuance too: the token
+ * tells the distributor about every balance change from that call onwards, so
+ * a hook set after the mint would leave the distributor's books short of
+ * whatever had already moved - and the distributor refuses a rent round until
+ * the hook points at it, so every deposit and seeding step depends on this one.
  *
  * Three different keys sign here, and the split is the point:
  *
@@ -58,9 +64,9 @@ import {
   wasmHash,
   writeDeployment,
 } from './lib.ts';
-import { invoke, server } from './tx.ts';
+import { invoke, server, view } from './tx.ts';
 
-const TOTAL_STEPS = 15;
+const TOTAL_STEPS = 16;
 
 /**
  * The protocol the network is on, for the record file. Deliberately tolerant:
@@ -209,13 +215,26 @@ export async function runDeploy(): Promise<void> {
     await asAdmin(id, 'set_operator', operatorArg);
   }
 
-  console.log(`9/${TOTAL_STEPS} Recording the legal terms on the share token...`);
+  // Without this the distributor never hears about a purchase: the buyer holds
+  // shares, the distributor's books say they hold none, and the distributor
+  // refuses a rent round outright (#505) rather than pay it to nobody. The
+  // hook is written once and cannot be moved (#211), so the wiring is read
+  // back here rather than assumed - there is no second attempt to fix it with.
+  console.log(`9/${TOTAL_STEPS} Wiring the share token's rewards hook to the distributor...`);
+  await asAdmin(shareToken, 'set_rewards_hook', [Address.fromString(rewards).toScVal()]);
+  const hook = await view(rpcServer, env.deployerPublic, shareToken, 'rewards_hook');
+  if (hook !== rewards) {
+    throw new Error(`share-token.rewards_hook() reads back ${String(hook)}, expected ${rewards}`);
+  }
+  console.log(`  every balance change now reaches ${rewards}`);
+
+  console.log(`10/${TOTAL_STEPS} Recording the legal terms on the share token...`);
   console.log(`  issuer: ${ASSET_TERMS.issuer}`);
   console.log(`  bundle: ${ASSET_TERMS.uri}`);
   console.log(`  sha256: ${sha256Bundle(ASSET_TERMS.docPaths)}`);
   await asAdmin(shareToken, 'set_terms', [termsScVal()]);
 
-  console.log(`10/${TOTAL_STEPS} Admitting the addresses that hold shares as participants...`);
+  console.log(`11/${TOTAL_STEPS} Admitting the addresses that hold shares as participants...`);
   for (const [name, id] of [
     ['asset-sale', assetSale],
     ['asset-exchange', exchange],
@@ -232,7 +251,7 @@ export async function runDeploy(): Promise<void> {
   // The issuance. It runs once and can never run again, whatever the amount:
   // a tokenized building has the share count it has, and the distributor
   // divides income by that same number.
-  console.log(`11/${TOTAL_STEPS} Issuing ${TOTAL_SHARES} ${ASSET_SYMBOL} into the treasury...`);
+  console.log(`12/${TOTAL_STEPS} Issuing ${TOTAL_SHARES} ${ASSET_SYMBOL} into the treasury...`);
   await asAdmin(shareToken, 'mint', [
     Address.fromString(env.treasuryPublic).toScVal(),
     nativeToScVal(TOTAL_SHARES, { type: 'i128' }),
@@ -241,7 +260,7 @@ export async function runDeploy(): Promise<void> {
   // Signed by the treasury, not the admin. The sale can only ever distribute
   // what custody has handed it.
   console.log(
-    `12/${TOTAL_STEPS} Funding the sale with a tranche of ${SALE_TRANCHE} ${ASSET_SYMBOL}...`,
+    `13/${TOTAL_STEPS} Funding the sale with a tranche of ${SALE_TRANCHE} ${ASSET_SYMBOL}...`,
   );
   stellar([
     'contract',
@@ -262,7 +281,7 @@ export async function runDeploy(): Promise<void> {
     SALE_TRANCHE.toString(),
   ]);
 
-  console.log(`13/${TOTAL_STEPS} Enabling the sale...`);
+  console.log(`14/${TOTAL_STEPS} Enabling the sale...`);
   await asAdmin(assetSale, 'set_available', [
     Address.fromString(env.adminPublic).toScVal(),
     nativeToScVal(true),
@@ -276,7 +295,7 @@ export async function runDeploy(): Promise<void> {
   // moment of the deposit, and right now that is this contract's own unsold
   // inventory, which never claims. `npm run deposit-round` seeds one after the
   // demo holders exist.
-  console.log(`14/${TOTAL_STEPS} Seeding the buyback pool (500 XLM)...`);
+  console.log(`15/${TOTAL_STEPS} Seeding the buyback pool (500 XLM)...`);
   stellar([
     'contract',
     'invoke',
@@ -294,7 +313,7 @@ export async function runDeploy(): Promise<void> {
     (500n * 10_000_000n).toString(),
   ]);
 
-  console.log(`15/${TOTAL_STEPS} Writing deployments/testnet.json...`);
+  console.log(`16/${TOTAL_STEPS} Writing deployments/testnet.json...`);
   writeDeployment({
     network: NETWORK,
     protocolVersion: await protocolVersion(),
@@ -345,10 +364,20 @@ export async function runDeploy(): Promise<void> {
   console.log(
     `  admin account (${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}): ${EXPLORER}/account/${env.adminPublic}`,
   );
-  for (const id of [shareToken, assetSale, exchange, rewards]) {
-    console.log(`  ${EXPLORER}/contract/${id}`);
+  for (const [name, id] of [
+    ['compliance-registry', registry],
+    ['share-token', shareToken],
+    ['asset-sale', assetSale],
+    ['asset-exchange', exchange],
+    ['rewards-distributor', rewards],
+  ] as const) {
+    console.log(`  ${name.padEnd(20)}${EXPLORER}/contract/${id}`);
   }
-  console.log('\nNext: seed some holders (npm run smoke-buy), then npm run deposit-round.');
+  console.log('  rewards hook        share-token -> rewards-distributor, wired and read back');
+  console.log(
+    '\nNext: npm run bindings if the contract interface changed, then seed some holders ' +
+      '(npm run smoke-buy) and npm run deposit-round.',
+  );
 }
 
 /** Deploy one contract, signed by the deployer, with its constructor args. */

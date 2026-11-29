@@ -119,10 +119,11 @@ async function main(): Promise<void> {
   console.log('\n5/9 Distributing a round and claiming...');
   // No `settle` call here, and its absence is the assertion. Income belongs to
   // whoever holds shares when a round is deposited, and this wallet is already
-  // on the distributor's books because `buy` settled it - so a round deposited
-  // now has to reach it. The `claimable > 0` check below is what proves it: if
-  // the purchase had not settled the buyer, nothing would be claimable and the
-  // run would fail rather than quietly pay nothing.
+  // on the distributor's books because the share token reported the purchase
+  // through its rewards hook - so a round deposited now has to reach it. The
+  // `claimable > 0` check below is what proves it: if the purchase had not
+  // settled the buyer, nothing would be claimable and the run would fail
+  // rather than quietly pay nothing.
   const settledByPurchase = (await view(
     server,
     buyer.publicKey(),
@@ -132,7 +133,10 @@ async function main(): Promise<void> {
   )) as { balance: bigint };
   console.log(`  earning on ${settledByPurchase.balance} shares, settled by the purchase itself`);
   if (settledByPurchase.balance <= 0n) {
-    throw new Error('the purchase did not settle the buyer, so the next round would pay nothing');
+    throw new Error(
+      'the purchase did not settle the buyer, so the next round would pay nothing. ' +
+        "Is the share token's rewards hook wired? npm run admin -- set-rewards-hook",
+    );
   }
 
   // Playing the issuer needs the operator key. Distributing rent is the one

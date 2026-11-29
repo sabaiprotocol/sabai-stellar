@@ -14,6 +14,12 @@
  * unfunded account cannot submit anything. The three admin signers are not:
  * they only add signatures to the admin account's transactions and never
  * source one of their own.
+ *
+ * Nothing is left to do by hand afterwards. `deploy` wires the share token's
+ * rewards hook to the new distributor as one of its own steps, so the restored
+ * deployment accepts a rent round and `smoke-buy` passes against it as it is.
+ * The contract ids are new, though: commit `deployments/testnet.json`, or the
+ * dApp keeps pointing at addresses the reset removed.
  */
 import { runDeploy } from './deploy.ts';
 import { fundViaFriendbot, loadEnv } from './lib.ts';

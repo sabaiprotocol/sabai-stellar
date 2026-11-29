@@ -8,7 +8,7 @@
  *   npm run admin -- set-operator G...
  *   npm run admin -- transfer-admin G...
  *   npm run admin -- cancel-transfer
- *   npm run admin -- set-rewards         # defaults to the deployed distributor
+ *   npm run admin -- set-rewards-hook    # share token -> the deployed distributor
  *   npm run admin -- set-terms           # re-anchor the legal bundle
  *
  * This exists because /admin in the dApp deliberately cannot do any of it. A
@@ -20,7 +20,7 @@
  * all three keys are in one `.env`, which is the one thing about this setup
  * that is a demo rather than a design.
  */
-import { Address, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
+import { Address, nativeToScVal, StrKey, type xdr } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
@@ -32,7 +32,7 @@ import {
   sha256Bundle,
   termsScVal,
 } from './lib.ts';
-import { invoke, server, xlm } from './tx.ts';
+import { invoke, server, view, xlm } from './tx.ts';
 
 const STROOPS_IN_XLM = 10_000_000n;
 
@@ -52,6 +52,18 @@ function addressArg(name: string, raw: string | undefined): string {
   }
   return raw;
 }
+
+/** A contract address from the command line, or the one the deployment records. */
+function contractArg(name: string, raw: string | undefined, deployed: string): string {
+  const target = raw ?? deployed;
+  if (!StrKey.isValidContract(target)) {
+    throw new Error(`${name} needs a C… contract address, got "${target}"`);
+  }
+  return target;
+}
+
+/** share-token `RewardsHookAlreadySet`: the hook is written once and never moved. */
+const REWARDS_HOOK_ALREADY_SET = 211;
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -104,14 +116,21 @@ async function main(): Promise<void> {
       args: () => [Address.fromString(addressArg('transfer-admin', argument)).toScVal()],
     },
     'cancel-transfer': { on: everywhere, method: 'cancel_transfer_admin', args: () => [] },
-    // Both markets settle a buyer's rewards position as part of the purchase,
-    // which needs them to know where the distributor is. Run once after an
-    // upgrade that introduced the key, and again if the distributor is ever
-    // redeployed - until it is set, buying works exactly as it did before.
-    'set-rewards': {
-      on: [d.contracts.assetSale, d.contracts.exchange],
-      method: 'set_rewards',
-      args: () => [Address.fromString(argument ?? d.contracts.rewards).toScVal()],
+    // The share token tells the distributor about every balance change, which
+    // is what keeps a holder earning from the ledger they bought on without
+    // anybody calling `settle`, and the distributor refuses a rent round
+    // (#505) until it is wired. `deploy` does this itself; the command exists
+    // for a token upgraded into having the hook. It is set ONCE - see the
+    // check before sending, below. One contract, not two: the markets no
+    // longer know the distributor exists.
+    'set-rewards-hook': {
+      on: [d.contracts.shareToken],
+      method: 'set_rewards_hook',
+      args: () => [
+        Address.fromString(
+          contractArg('set-rewards-hook', argument, d.contracts.rewards),
+        ).toScVal(),
+      ],
     },
     // Re-anchor after the constitutional bundle is amended. Deliberately takes
     // no arguments: the hash is computed from the files in this working tree,
@@ -139,6 +158,25 @@ async function main(): Promise<void> {
     console.log(`  sha256: ${sha256Bundle(ASSET_TERMS.docPaths)}`);
   }
   const rpcServer = server();
+
+  // The hook is set once: a second `set_rewards_hook` is rejected by the token
+  // with #211 whatever address it carries. So the ledger is asked first, and a
+  // transaction that can only fail is not signed by two cold keys and sent.
+  if (call.method === 'set_rewards_hook') {
+    const wanted = contractArg('set-rewards-hook', argument, d.contracts.rewards);
+    const wired = await view(rpcServer, env.adminPublic, d.contracts.shareToken, 'rewards_hook');
+    if (wired === wanted) {
+      console.log(`  already wired to ${wanted}, nothing to send`);
+      return;
+    }
+    if (wired !== null) {
+      throw new Error(
+        `the rewards hook is already wired to ${String(wired)} and is set once ` +
+          `(share-token #${REWARDS_HOOK_ALREADY_SET}): it cannot be re-pointed at ${wanted}`,
+      );
+    }
+  }
+
   for (const contractId of call.on) {
     const sent = await invoke(rpcServer, {
       contractId,
@@ -151,6 +189,12 @@ async function main(): Promise<void> {
   }
   if (call.method === 'transfer_admin') {
     console.log('\nNamed, not in force. The successor has to call accept_admin itself.');
+  }
+  if (call.method === 'set_rewards_hook') {
+    // Read back rather than reported from the argument: what matters is what
+    // the token will call on the next transfer, not what was asked for.
+    const hook = await view(rpcServer, env.adminPublic, d.contracts.shareToken, 'rewards_hook');
+    console.log(`\nshare-token.rewards_hook() now reads ${String(hook)}`);
   }
 }
 

@@ -167,6 +167,12 @@ async function main(): Promise<void> {
   writeDeployment(d);
   console.log(`\nUpgraded ${changed.length}: ${changed.join(', ')}`);
   console.log('deployments/testnet.json now records the new hashes.');
+  if (changed.includes('shareToken') || changed.includes('rewards')) {
+    // An upgrade replaces code and leaves storage alone, so a token upgraded
+    // into having a rewards hook has one that points nowhere, and the
+    // distributor refuses rent rounds (#505) until it is set.
+    console.log('If this upgrade introduced the rewards hook: npm run admin -- set-rewards-hook');
+  }
   console.log('Next: npm run verify-wasm, and re-run the drills.');
 }
 

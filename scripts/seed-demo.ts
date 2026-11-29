@@ -156,6 +156,18 @@ async function main(): Promise<void> {
   if (!provider) throw new Error('KYC_PROVIDER_SECRET is not set; the provider admits the holders');
   const operator = operatorKeypair(env);
 
+  // Checked before a single share is sold. The distributor learns who holds
+  // what from the token's rewards hook, and it refuses a rent round (#505)
+  // until that hook points at it - which this script would only find out at
+  // its last stage, after fourteen wallets had bought shares that earn nothing.
+  const hook = await view(rpcServer, source, d.contracts.shareToken, 'rewards_hook');
+  if (hook !== d.contracts.rewards) {
+    throw new Error(
+      `share-token.rewards_hook() reads ${String(hook)}, not the distributor ` +
+        `${d.contracts.rewards}. Wire it first: npm run admin -- set-rewards-hook`,
+    );
+  }
+
   const target = process.argv[2] ? BigInt(process.argv[2]) : DEFAULT_REMAINING_TARGET;
   const remaining = await remainingShares(rpcServer, source, d.contracts.assetSale);
   console.log(`Sale holds ${remaining} shares; target is to leave ${target}.`);
@@ -331,8 +343,10 @@ async function main(): Promise<void> {
   }
 
   // 6 ------------------------------------------------------------------ //
-  // Every wallet above was settled by its own purchase, so this round reaches
-  // all of them without anybody calling `settle`.
+  // Every wallet above was put on the distributor's books by its own purchase
+  // - the share token reports each balance change through the rewards hook
+  // checked at the top - so this round reaches all of them without anybody
+  // calling `settle`.
   console.log('\n6/6 Distributing a round of rent...');
   const deposited = fees.record(
     'deposit',

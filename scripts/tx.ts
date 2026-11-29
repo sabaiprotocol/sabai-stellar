@@ -84,7 +84,7 @@ export async function invoke(rpcServer: rpc.Server, call: Call): Promise<Sent> {
   // drills insists on seeing: a control has to be proven by a contract
   // rejecting the call, not by an RPC hiccup that threw at the same moment.
   if (!rpc.Api.isSimulationSuccess(sim)) {
-    throw new Error(`${call.method} rejected: ${sim.error}`);
+    throw new Error(`${call.method} rejected: ${sim.error}${hintFor(sim.error)}`);
   }
   const assembled = rpc.assembleTransaction(built, sim).build();
 
@@ -176,6 +176,29 @@ export class FeeLog {
 }
 
 const CONTRACT_ERROR = /Error\(Contract, #(\d+)\)/;
+
+/**
+ * Contract errors whose fix is a command rather than a code change.
+ *
+ * Both are about the share token's rewards hook, and both read as a broken
+ * deployment to somebody who has only the number: #505 is the distributor
+ * refusing a rent round because the token is not reporting balance changes to
+ * it, #211 is the token refusing to have its hook pointed anywhere a second
+ * time.
+ */
+const CONTRACT_ERROR_HINTS: Record<number, string> = {
+  505:
+    "the share token's rewards hook is not wired to this distributor, so it refuses the " +
+    'round - run `npm run admin -- set-rewards-hook` (a fresh `npm run deploy` wires it itself)',
+  211: "the share token's rewards hook is already set, and it is set once - nothing to do",
+};
+
+/** The hint for a failure message, as a suffix; empty when there is none. */
+export function hintFor(message: string): string {
+  const code = message.match(CONTRACT_ERROR)?.[1];
+  const hint = code ? CONTRACT_ERROR_HINTS[Number(code)] : undefined;
+  return hint ? `\n  hint: ${hint}` : '';
+}
 
 /**
  * Runs a call that MUST be rejected, and fails the drill otherwise.

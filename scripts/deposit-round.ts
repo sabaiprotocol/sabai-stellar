@@ -17,6 +17,12 @@
  *   npm run deposit-round      # now they have something to claim
  *
  *   npm run deposit-round -- 25    # a different amount, in XLM
+ *
+ * The distributor refuses a round with #505 until the share token's rewards
+ * hook points at it: without the hook it does not know who holds what, and a
+ * round paid in then could never be claimed by anyone. `deploy` wires it; on a
+ * deployment upgraded into having the hook, `npm run admin -- set-rewards-hook`
+ * does. The failure message says so.
  */
 import { Address, nativeToScVal } from '@stellar/stellar-sdk';
 import { EXPLORER, loadEnv, operatorKeypair, REWARD_ROUND_STROOPS, readDeployment } from './lib.ts';
