@@ -1,6 +1,6 @@
 [package]
 name = "rewards-distributor"
-description = "Sabai PoC — pro-rata XLM reward distribution to share holders"
+description = "Sabai PoC — pro-rata distribution of income to share holders"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

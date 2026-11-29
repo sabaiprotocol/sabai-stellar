@@ -62,7 +62,7 @@ use soroban_sdk::{
 };
 
 /// Fixed-point scale for the accumulator (1e12 keeps i128 far from overflow
-/// at PoC magnitudes: deposits <= 1e12 stroops * 1e12 / 1e3 shares ~ 1e21).
+/// at PoC magnitudes: deposits <= 1e12 minimal units * 1e12 / 1e3 shares ~ 1e21).
 const SCALE: i128 = 1_000_000_000_000;
 
 /// A holder's position as of the last settle.

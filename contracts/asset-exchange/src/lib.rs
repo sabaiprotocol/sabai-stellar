@@ -1,10 +1,10 @@
-﻿//! Secondary market for fractional shares, settled in XLM.
+﻿//! Secondary market for fractional shares, settled in the payment token.
 //!
 //! A sell-side escrow order book with no matching engine, mirroring the
 //! secondary market Sabai runs in production on Polygon. A seller locks shares
 //! in the contract at a chosen price inside the admin's rate band; any
-//! eligible buyer fills the order fully or partially, paying XLM straight to
-//! the seller minus the platform commission. No backend signs anything: the
+//! eligible buyer fills the order fully or partially, paying the seller
+//! directly, minus the platform commission. No backend signs anything: the
 //! book lives entirely on-chain.
 //!
 //! Eligibility is not duplicated here. Both sides are checked against the
@@ -71,7 +71,7 @@ pub enum DataKey {
 pub struct Order {
     pub id: u64,
     pub seller: Address,
-    /// Price of ONE share in stroops of the payment token.
+    /// Price of ONE share in minimal units of the payment token.
     pub rate: i128,
     /// Shares originally listed.
     pub amount: i128,
@@ -161,7 +161,8 @@ impl AssetExchange {
     /// * `registry` - compliance registry that gates both sides of a trade.
     /// * `fee_to` - receives the platform commission from every fill.
     /// * `commission_bps` - commission in basis points (200 = 2%), <= 3000.
-    /// * `min_rate`/`max_rate` - allowed per-share price band in stroops.
+    /// * `min_rate`/`max_rate` - allowed per-share price band, in minimal
+    ///   units of the payment token.
     ///
     /// Trading starts enabled: unlike the primary sale there is no inventory
     /// to deposit first - the book simply starts empty.
@@ -202,9 +203,10 @@ impl AssetExchange {
         access::extend_instance_ttl(&env);
     }
 
-    /// List `amount` shares for sale at `rate` stroops per share. The shares
-    /// move into contract escrow in the same transaction, before the order is
-    /// visible to anyone. Returns the new order id.
+    /// List `amount` shares for sale at `rate` per share, in minimal units of
+    /// the payment token. The shares move into contract escrow in the same
+    /// transaction, before the order is visible to anyone. Returns the new
+    /// order id.
     ///
     /// While listed, the shares are held by this contract, so the income on
     /// them accrues to this contract's address, which has no way to claim it.

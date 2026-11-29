@@ -1,6 +1,6 @@
 [package]
 name = "asset-sale"
-description = "Sabai PoC — primary sale of fractional shares for XLM on Stellar testnet"
+description = "Sabai PoC — primary sale and issuer buyback of fractional shares against a payment token"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

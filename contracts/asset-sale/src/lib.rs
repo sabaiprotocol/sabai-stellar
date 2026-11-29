@@ -1,4 +1,8 @@
-//! Primary sale of fractional shares against the payment token (XLM).
+//! Primary sale of fractional shares against a payment token.
+//!
+//! The payment token is whatever SEP-41 token the sale is deployed against.
+//! On this testnet deployment that is the native XLM contract; nothing here
+//! depends on which one it is.
 //!
 //! The contract holds the tranche of inventory the issuer funded it with and
 //! sells it at a fixed price. Payment goes straight out in the same
@@ -68,7 +72,7 @@ impl AssetSale {
     /// Deploy-time initialization, run once and atomically with the deploy.
     ///
     /// * `price` - cost of ONE share in minimal units of `payment_token`
-    ///   (stroops for XLM: 1 XLM = 10_000_000).
+    ///   (for XLM that is stroops: 1 XLM = 10_000_000).
     /// * `registry` - shared compliance registry that decides who may hold
     ///   shares. One KYC decision serves every asset issued against it.
     /// * `buyback_discount_bps` - how far below the primary price the issuer
@@ -298,7 +302,8 @@ impl AssetSale {
     /// protected by their own `max_cost`.
     ///
     /// Not an operator power, even though it looks like an everyday one: a
-    /// price of 1 stroop empties the inventory into whoever notices first, so
+    /// price of one minimal unit empties the inventory into whoever notices
+    /// first, so
     /// a stolen hot key would be worth the whole tranche. `set_available` is
     /// the operator's version of the same instinct - it can stop the sale
     /// without being able to give it away.

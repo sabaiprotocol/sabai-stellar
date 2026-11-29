@@ -15,7 +15,7 @@ pub enum Error {
     InvalidAmount = 302,
     /// The sale contract holds fewer shares than requested.
     InsufficientInventory = 303,
-    /// `price` must be positive (stroops of the payment token per share).
+    /// `price` must be positive (minimal units of the payment token per share).
     InvalidPrice = 304,
     /// amount * price overflowed i128. Practically unreachable, checked anyway.
     Overflow = 305,
