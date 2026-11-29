@@ -87,6 +87,18 @@ fn read_flag(env: &Env, key: &DataKey) -> bool {
     env.storage().persistent().get(key).unwrap_or(false)
 }
 
+/// `read_flag` for the two entries an address is admitted by. They are written
+/// once, at admission, and then only ever read - on every movement of shares.
+/// Keeping them alive from that read is what stops an investor's verification
+/// expiring under an asset that is in daily use.
+fn read_admission(env: &Env, key: &DataKey) -> bool {
+    let admitted = read_flag(env, key);
+    if admitted {
+        access::extend_persistent_ttl(env, key);
+    }
+    admitted
+}
+
 fn read_paused(env: &Env) -> bool {
     env.storage()
         .instance()
@@ -100,9 +112,7 @@ fn read_paused(env: &Env) -> bool {
 fn write_flag(env: &Env, key: DataKey, value: bool) {
     if value {
         env.storage().persistent().set(&key, &true);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+        access::extend_persistent_ttl(env, &key);
     } else {
         env.storage().persistent().remove(&key);
     }
@@ -333,8 +343,8 @@ impl Registry for ComplianceRegistry {
         if read_paused(&env) || read_flag(&env, &DataKey::Frozen(addr.clone())) {
             return false;
         }
-        read_flag(&env, &DataKey::Investor(addr.clone()))
-            || read_flag(&env, &DataKey::Participant(addr))
+        read_admission(&env, &DataKey::Investor(addr.clone()))
+            || read_admission(&env, &DataKey::Participant(addr))
     }
 
     /// Verified but suspended.

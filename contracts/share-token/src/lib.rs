@@ -210,19 +210,24 @@ fn check_positive(env: &Env, amount: i128) {
     }
 }
 
+/// Reading a balance keeps it alive, as in the reference token: a holder who
+/// only ever collects income never writes their balance, and it must not be
+/// archived under them.
 fn read_balance(env: &Env, id: &Address) -> i128 {
-    env.storage()
-        .persistent()
-        .get(&DataKey::Balance(id.clone()))
-        .unwrap_or(0)
+    let key = DataKey::Balance(id.clone());
+    match env.storage().persistent().get::<DataKey, i128>(&key) {
+        Some(balance) => {
+            access::extend_persistent_ttl(env, &key);
+            balance
+        }
+        None => 0,
+    }
 }
 
 fn write_balance(env: &Env, id: &Address, amount: i128) {
     let key = DataKey::Balance(id.clone());
     env.storage().persistent().set(&key, &amount);
-    env.storage()
-        .persistent()
-        .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+    access::extend_persistent_ttl(env, &key);
 }
 
 /// Tell the rewards hook that `holder`'s balance changed.

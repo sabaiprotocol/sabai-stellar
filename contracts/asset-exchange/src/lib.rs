@@ -114,9 +114,7 @@ fn load_order(env: &Env, order_id: u64) -> Order {
 fn save_order(env: &Env, order: &Order) {
     let key = DataKey::Order(order.id);
     env.storage().persistent().set(&key, order);
-    env.storage()
-        .persistent()
-        .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+    access::extend_persistent_ttl(env, &key);
 }
 
 fn open_orders_of(env: &Env, seller: &Address) -> u32 {
@@ -134,9 +132,7 @@ fn set_open_orders_of(env: &Env, seller: &Address, count: u32) {
         env.storage().persistent().remove(&key);
     } else {
         env.storage().persistent().set(&key, &count);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+        access::extend_persistent_ttl(env, &key);
     }
 }
 

@@ -106,9 +106,7 @@ fn persistent_get_or_zero(env: &Env, key: &DataKey) -> i128 {
 
 fn persistent_set(env: &Env, key: &DataKey, value: &i128) {
     env.storage().persistent().set(key, value);
-    env.storage()
-        .persistent()
-        .extend_ttl(key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+    access::extend_persistent_ttl(env, key);
 }
 
 /// An address nobody has settled yet has a zero balance on record, so
@@ -123,9 +121,7 @@ fn read_position(env: &Env, user: &Address) -> Position {
 fn write_position(env: &Env, user: &Address, position: &Position) {
     let key = DataKey::Settled(user.clone());
     env.storage().persistent().set(&key, position);
-    env.storage()
-        .persistent()
-        .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+    access::extend_persistent_ttl(env, &key);
 }
 
 fn share_balance(env: &Env, user: &Address) -> i128 {

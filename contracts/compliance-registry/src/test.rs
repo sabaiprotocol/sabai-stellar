@@ -645,3 +645,37 @@ fn only_the_admin_may_replace_the_code() {
         .try_upgrade(&hash);
     assert!(denied.is_err());
 }
+
+/// An investor is admitted once and from then on only read, on every movement
+/// of shares. That read is what has to keep the admission alive: nothing else
+/// ever touches the entry again.
+#[test]
+fn being_checked_keeps_an_admission_alive() {
+    use sabai_access::{DAY_IN_LEDGERS, PERSISTENT_TTL};
+    use soroban_sdk::testutils::{storage::Persistent as _, Ledger as _};
+
+    let env = Env::default();
+    let s = setup(&env);
+    let investor = Address::generate(&env);
+    s.registry.register_verified(&s.provider, &investor);
+    let key = crate::DataKey::Investor(investor.clone());
+    let ttl = || {
+        env.as_contract(&s.registry.address, || {
+            env.storage().persistent().get_ttl(&key)
+        })
+    };
+    assert_eq!(ttl(), PERSISTENT_TTL);
+
+    // Within a day of the last top-up a check leaves the entry alone: no rent,
+    // no write.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += DAY_IN_LEDGERS / 2);
+    assert!(s.registry.allowed(&investor));
+    assert_eq!(ttl(), PERSISTENT_TTL - DAY_IN_LEDGERS / 2);
+
+    // Once it has run down past the threshold, the next check restores it.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += DAY_IN_LEDGERS);
+    assert!(s.registry.allowed(&investor));
+    assert_eq!(ttl(), PERSISTENT_TTL);
+}

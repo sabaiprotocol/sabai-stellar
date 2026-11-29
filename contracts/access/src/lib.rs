@@ -38,17 +38,24 @@
 #![no_std]
 
 use soroban_sdk::{
-    contracterror, contractevent, panic_with_error, symbol_short, Address, BytesN, Env, Symbol,
+    contracterror, contractevent, panic_with_error, symbol_short, Address, BytesN, Env, IntoVal,
+    Symbol, Val,
 };
 
 /// ~24h worth of ledgers at a 5s close time.
 pub const DAY_IN_LEDGERS: u32 = 17_280;
-/// Every contract extends its instance entry by the same amount on every
-/// write, so a deployment in active use never approaches archival.
+/// How long a contract's instance entry is kept alive past its last use, so a
+/// deployment in active use never approaches archival.
 pub const INSTANCE_TTL: u32 = 30 * DAY_IN_LEDGERS;
 /// Balances, orders and registry entries: longer-lived than the instance,
 /// because they have to survive a quiet asset.
 pub const PERSISTENT_TTL: u32 = 90 * DAY_IN_LEDGERS;
+/// An entry is topped back up to its full TTL only once it has run down by a
+/// day. Topping up on every call would charge a sliver of rent, and write the
+/// TTL, each time anything touched the entry; with a threshold a busy day costs
+/// one extension, and the calls after it cost none.
+pub const INSTANCE_TTL_THRESHOLD: u32 = INSTANCE_TTL - DAY_IN_LEDGERS;
+pub const PERSISTENT_TTL_THRESHOLD: u32 = PERSISTENT_TTL - DAY_IN_LEDGERS;
 
 const ADMIN: Symbol = symbol_short!("admin");
 const PENDING: Symbol = symbol_short!("pending");
@@ -119,7 +126,19 @@ pub struct Upgraded {
 pub fn extend_instance_ttl(env: &Env) {
     env.storage()
         .instance()
-        .extend_ttl(INSTANCE_TTL, INSTANCE_TTL);
+        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL);
+}
+
+/// Keep a persistent entry alive. The one place the persistent TTL policy is
+/// applied, so every contract treats its balances, orders, positions and
+/// registry entries the same way.
+pub fn extend_persistent_ttl<K>(env: &Env, key: &K)
+where
+    K: IntoVal<Env, Val>,
+{
+    env.storage()
+        .persistent()
+        .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
 }
 
 /// Called from every constructor. The operator starts out as the admin, so a
