@@ -4,37 +4,6 @@ import type { i128, Option } from "@stellar/stellar-sdk/contract";
 export * from "@stellar/stellar-sdk";
 export * as contract from "@stellar/stellar-sdk/contract";
 export * as rpc from "@stellar/stellar-sdk/rpc";
-export type DataKey = {
-    tag: "ShareToken";
-    values: void;
-} | {
-    tag: "PaymentToken";
-    values: void;
-} | {
-    tag: "Registry";
-    values: void;
-} | {
-    tag: "TotalShares";
-    values: void;
-} | {
-    tag: "AccPerShare";
-    values: void;
-} | {
-    tag: "TotalDeposited";
-    values: void;
-} | {
-    tag: "TotalClaimed";
-    values: void;
-} | {
-    tag: "Settled";
-    values: readonly [string];
-} | {
-    tag: "Owed";
-    values: readonly [string];
-} | {
-    tag: "Claimed";
-    values: readonly [string];
-};
 /**
  * A holder's position as of the last settle.
  */
@@ -81,6 +50,13 @@ export declare const Errors: {
     504: {
         message: string;
     };
+    /**
+     * The share token is not connected to this distributor, so it would not
+     * be told when shares move. No round is accepted until it is.
+     */
+    505: {
+        message: string;
+    };
 };
 /**
  * Named apart from each contract's own `Error` so the two never collide in
@@ -120,6 +96,25 @@ export interface Client {
      */
     pool: (options?: MethodOptions) => Promise<AssembledTransaction<i128>>;
     /**
+     * Construct and simulate a sync transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Bank what `holder` earned on the shares they held, then start counting
+     * against the new balance. Callable by the share token and nobody else.
+     *
+     * This is what keeps every position equal to the balance it describes.
+     * Shares earn for whoever holds them from the ledger they arrive, stop
+     * the ledger they leave, and what was earned in between stays banked for
+     * the holder who earned it - none of which the holder has to ask for.
+     *
+     * No event: the token's own `Transfer`, `Mint` or `Burn` in the same
+     * transaction already says what moved, and an indexer can rebuild every
+     * position from those.
+     */
+    sync: ({ holder, before, after }: {
+        holder: string;
+        before: i128;
+        after: i128;
+    }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
+    /**
      * Construct and simulate a admin transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
     admin: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
@@ -143,8 +138,11 @@ export interface Client {
      * Bring an address up to date without paying anything out. Permissionless
      * and free of authorization on purpose: it can only ever move rewards
      * from "accruing" to "banked" for the address named, so anyone may run it
-     * for anyone, and a wallet that just bought shares needs it before those
-     * shares start earning.
+     * for anyone.
+     *
+     * The token's hook already does this on every movement of shares, so for
+     * a position it keeps in step this changes nothing. It is here for an
+     * address whose position predates the connection.
      */
     settle: ({ user }: {
         user: string;
@@ -186,9 +184,9 @@ export interface Client {
     operator: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
     /**
      * Construct and simulate a position transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * The holder's position as of their last settle. `balance` is how many
-     * shares are currently earning; a wallet showing fewer here than it holds
-     * needs `settle`.
+     * The holder's position as last stamped. `balance` is how many shares
+     * are earning for them. It equals what they hold, except for an address
+     * from before the token was connected, which `settle` brings up to date.
      */
     position: ({ user }: {
         user: string;
@@ -286,6 +284,7 @@ export declare class Client extends ContractClient {
     constructor(options: ContractClientOptions);
     readonly fromJSON: {
         pool: (json: string) => AssembledTransaction<bigint>;
+        sync: (json: string) => AssembledTransaction<null>;
         admin: (json: string) => AssembledTransaction<string>;
         claim: (json: string) => AssembledTransaction<null>;
         earned: (json: string) => AssembledTransaction<bigint>;

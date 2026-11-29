@@ -4,37 +4,6 @@ import type { u32, i128, Option } from "@stellar/stellar-sdk/contract";
 export * from "@stellar/stellar-sdk";
 export * as contract from "@stellar/stellar-sdk/contract";
 export * as rpc from "@stellar/stellar-sdk/rpc";
-export type DataKey = {
-    tag: "ShareToken";
-    values: void;
-} | {
-    tag: "PaymentToken";
-    values: void;
-} | {
-    tag: "Treasury";
-    values: void;
-} | {
-    tag: "Price";
-    values: void;
-} | {
-    tag: "Available";
-    values: void;
-} | {
-    tag: "Registry";
-    values: void;
-} | {
-    tag: "BuybackDiscountBps";
-    values: void;
-} | {
-    tag: "FeeTo";
-    values: void;
-} | {
-    tag: "CommissionBps";
-    values: void;
-} | {
-    tag: "Rewards";
-    values: void;
-};
 /**
  * Codes are unique across every contract in this deployment (registry 1xx,
  * share-token 2xx, sale 3xx, exchange 4xx, rewards 5xx). A cross-contract
@@ -62,7 +31,7 @@ export declare const Errors: {
         message: string;
     };
     /**
-     * `price` must be positive (stroops of the payment token per share).
+     * `price` must be positive (minimal units of the payment token per share).
      */
     304: {
         message: string;
@@ -189,11 +158,6 @@ export interface Client {
      */
     fee_to: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
     /**
-     * Construct and simulate a rewards transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * The distributor buyers are settled against, or `None` while unset.
-     */
-    rewards: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>;
-    /**
      * Construct and simulate a upgrade transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
     upgrade: ({ new_wasm_hash }: {
@@ -231,26 +195,14 @@ export interface Client {
      * protected by their own `max_cost`.
      *
      * Not an operator power, even though it looks like an everyday one: a
-     * price of 1 stroop empties the inventory into whoever notices first, so
+     * price of one minimal unit empties the inventory into whoever notices
+     * first, so
      * a stolen hot key would be worth the whole tranche. `set_available` is
      * the operator's version of the same instinct - it can stop the sale
      * without being able to give it away.
      */
     set_price: ({ price }: {
         price: i128;
-    }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
-    /**
-     * Construct and simulate a set_rewards transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * Point this sale at the rewards distributor so buyers are settled by
-     * their purchase. Admin only.
-     *
-     * Admin rather than operator because a wrong address here fails every
-     * `buy` until it is corrected - it cannot misdirect money, but it can stop
-     * the sale, and stopping the sale is `set_available`'s job with its own
-     * event.
-     */
-    set_rewards: ({ rewards }: {
-        rewards: string;
     }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
      * Construct and simulate a share_token transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -385,7 +337,6 @@ export declare class Client extends ContractClient {
         admin: (json: string) => AssembledTransaction<string>;
         price: (json: string) => AssembledTransaction<bigint>;
         fee_to: (json: string) => AssembledTransaction<string>;
-        rewards: (json: string) => AssembledTransaction<Option<string>>;
         upgrade: (json: string) => AssembledTransaction<null>;
         operator: (json: string) => AssembledTransaction<string>;
         registry: (json: string) => AssembledTransaction<string>;
@@ -393,7 +344,6 @@ export declare class Client extends ContractClient {
         available: (json: string) => AssembledTransaction<boolean>;
         remaining: (json: string) => AssembledTransaction<bigint>;
         set_price: (json: string) => AssembledTransaction<null>;
-        set_rewards: (json: string) => AssembledTransaction<null>;
         share_token: (json: string) => AssembledTransaction<string>;
         accept_admin: (json: string) => AssembledTransaction<null>;
         buyback_pool: (json: string) => AssembledTransaction<bigint>;

@@ -5,6 +5,44 @@ export * from "@stellar/stellar-sdk";
 export * as contract from "@stellar/stellar-sdk/contract";
 export * as rpc from "@stellar/stellar-sdk/rpc";
 /**
+ * The legal wrapper these shares represent an interest in.
+ *
+ * A tokenized building is two things that have to stay tied together: an
+ * entry in this contract's balance map, and a share of the company that holds
+ * title to the property. Nothing on-chain can enforce the second half, but a
+ * token that does not even *name* it leaves a holder with no way to find out
+ * what they own. So the pointer and the hash live on-chain, and the documents
+ * they point at live wherever the issuer publishes them.
+ *
+ * `doc_hash` is what makes it more than a link: a subscription agreement
+ * quietly rewritten after investors signed no longer hashes to the value the
+ * ledger recorded, and anyone can check that without asking the issuer.
+ */
+export interface Terms {
+    /**
+   * sha256 of that bundle.
+   */
+    doc_hash: Buffer;
+    /**
+   * False while the asset is a demonstration rather than a property. This
+   * is a field rather than a README line because a wallet reading the
+   * contract has to be able to tell.
+   */
+    is_real_asset: boolean;
+    /**
+   * The entity holding title - normally a per-asset SPV.
+   */
+    issuer: string;
+    /**
+   * Law the SPV and the offering are governed by.
+   */
+    jurisdiction: string;
+    /**
+   * Where the signed document bundle is published (IPFS CID or https URL).
+   */
+    uri: string;
+}
+/**
  * Codes are unique across every contract in this deployment (registry 1xx,
  * share-token 2xx, sale 3xx, exchange 4xx, rewards 5xx). A cross-contract
  * call surfaces the INNER contract's code, and a shared numbering is what
@@ -62,80 +100,13 @@ export declare const Errors: {
     210: {
         message: string;
     };
+    /**
+     * The rewards hook is connected once and cannot be changed afterwards.
+     */
+    211: {
+        message: string;
+    };
 };
-/**
- * The legal wrapper these shares represent an interest in.
- *
- * A tokenized building is two things that have to stay tied together: an
- * entry in this contract's balance map, and a share of the company that holds
- * title to the property. Nothing on-chain can enforce the second half, but a
- * token that does not even *name* it leaves a holder with no way to find out
- * what they own. So the pointer and the hash live on-chain, and the documents
- * they point at live wherever the issuer publishes them.
- *
- * `doc_hash` is what makes it more than a link: a subscription agreement
- * quietly rewritten after investors signed no longer hashes to the value the
- * ledger recorded, and anyone can check that without asking the issuer.
- */
-export interface Terms {
-    /**
-   * sha256 of that bundle.
-   */
-    doc_hash: Buffer;
-    /**
-   * False while the asset is a demonstration rather than a property. This
-   * is a field rather than a README line because a wallet reading the
-   * contract has to be able to tell.
-   */
-    is_real_asset: boolean;
-    /**
-   * The entity holding title - normally a per-asset SPV.
-   */
-    issuer: string;
-    /**
-   * Law the SPV and the offering are governed by.
-   */
-    jurisdiction: string;
-    /**
-   * Where the signed document bundle is published (IPFS CID or https URL).
-   */
-    uri: string;
-}
-export type DataKey = {
-    tag: "Name";
-    values: void;
-} | {
-    tag: "Symbol";
-    values: void;
-} | {
-    tag: "TotalSupply";
-    values: void;
-} | {
-    tag: "MaxSupply";
-    values: void;
-} | {
-    tag: "Issued";
-    values: void;
-} | {
-    tag: "Treasury";
-    values: void;
-} | {
-    tag: "Registry";
-    values: void;
-} | {
-    tag: "Terms";
-    values: void;
-} | {
-    tag: "Balance";
-    values: readonly [string];
-} | {
-    tag: "Allowance";
-    values: readonly [string, string];
-};
-export interface AllowanceValue {
-    amount: i128;
-    expiration_ledger: u32;
-}
 /**
  * Named apart from each contract's own `Error` so the two never collide in
  * the contract spec the bindings are generated from.
@@ -162,6 +133,10 @@ export declare const AccessError: {
 export interface Client {
     /**
      * Construct and simulate a burn transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Destroying shares is a movement of shares like any other, so it asks
+     * the registry first. Otherwise a holder who has been frozen pending an
+     * order to hand their shares over could simply delete them, and a halted
+     * deployment would still have its supply changing underneath it.
      */
     burn: ({ from, amount }: {
         from: string;
@@ -310,6 +285,12 @@ export interface Client {
      */
     accept_admin: (options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
+     * Construct and simulate a rewards_hook transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * The contract told about every balance change, or `None` until one is
+     * connected.
+     */
+    rewards_hook: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>;
+    /**
      * Construct and simulate a set_operator transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
     set_operator: ({ operator }: {
@@ -366,6 +347,26 @@ export interface Client {
         new_admin: string;
     }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
+     * Construct and simulate a set_rewards_hook transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Connect the rewards distributor, which is then told about every
+     * balance change. Admin only, and only once.
+     *
+     * Once, because the distributor's accounting is sound only if it has seen
+     * every movement of shares since it started counting. A hook that could
+     * be detached and re-attached would leave a window in which shares move
+     * unobserved, and whoever moved them could be paid twice for the rounds
+     * either side of it. A distributor that needs replacing is upgraded in
+     * place, behind the same 2-of-3, and keeps its address.
+     *
+     * The cost is that a transfer now depends on the distributor answering.
+     * It is the same admin that controls both contracts, and the distributor
+     * refuses to take a round until it is connected here, so the two cannot
+     * be half set up without that being visible.
+     */
+    set_rewards_hook: ({ hook }: {
+        hook: string;
+    }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
+    /**
      * Construct and simulate a cancel_transfer_admin transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
     cancel_transfer_admin: (options?: MethodOptions) => Promise<AssembledTransaction<null>>;
@@ -413,12 +414,14 @@ export declare class Client extends ContractClient {
         set_terms: (json: string) => AssembledTransaction<null>;
         max_supply: (json: string) => AssembledTransaction<bigint>;
         accept_admin: (json: string) => AssembledTransaction<null>;
+        rewards_hook: (json: string) => AssembledTransaction<Option<string>>;
         set_operator: (json: string) => AssembledTransaction<null>;
         total_supply: (json: string) => AssembledTransaction<bigint>;
         pending_admin: (json: string) => AssembledTransaction<Option<string>>;
         revoke_shares: (json: string) => AssembledTransaction<null>;
         transfer_from: (json: string) => AssembledTransaction<null>;
         transfer_admin: (json: string) => AssembledTransaction<null>;
+        set_rewards_hook: (json: string) => AssembledTransaction<null>;
         cancel_transfer_admin: (json: string) => AssembledTransaction<null>;
     };
 }

@@ -19,7 +19,7 @@ export interface Order {
     created_at: u64;
     id: u64;
     /**
-   * Price of ONE share in stroops of the payment token.
+   * Price of ONE share in minimal units of the payment token.
    */
     rate: i128;
     /**
@@ -28,43 +28,6 @@ export interface Order {
     remaining: i128;
     seller: string;
 }
-export type DataKey = {
-    tag: "ShareToken";
-    values: void;
-} | {
-    tag: "PaymentToken";
-    values: void;
-} | {
-    tag: "Registry";
-    values: void;
-} | {
-    tag: "FeeTo";
-    values: void;
-} | {
-    tag: "CommissionBps";
-    values: void;
-} | {
-    tag: "MinRate";
-    values: void;
-} | {
-    tag: "MaxRate";
-    values: void;
-} | {
-    tag: "Available";
-    values: void;
-} | {
-    tag: "NextOrderId";
-    values: void;
-} | {
-    tag: "OrderIds";
-    values: void;
-} | {
-    tag: "Order";
-    values: readonly [u64];
-} | {
-    tag: "Rewards";
-    values: void;
-};
 /**
  * Codes are unique across every contract in this deployment (registry 1xx,
  * share-token 2xx, sale 3xx, exchange 4xx, rewards 5xx). A cross-contract
@@ -141,6 +104,18 @@ export declare const Errors: {
     411: {
         message: string;
     };
+    /**
+     * The book already holds the most open orders it will carry.
+     */
+    412: {
+        message: string;
+    };
+    /**
+     * This seller already has the most open orders one address may have.
+     */
+    413: {
+        message: string;
+    };
 };
 /**
  * Named apart from each contract's own `Error` so the two never collide in
@@ -183,15 +158,10 @@ export interface Client {
     fee_to: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
     /**
      * Construct and simulate a orders transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * Every open order, oldest first. The PoC book is small enough to return
-     * whole; a production deployment pages this through an indexer.
+     * Every open order, oldest first. Bounded by `MAX_OPEN_ORDERS`, so the
+     * whole book fits in one call.
      */
     orders: (options?: MethodOptions) => Promise<AssembledTransaction<Array<Order>>>;
-    /**
-     * Construct and simulate a rewards transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * The distributor filling buyers are settled against, or `None` if unset.
-     */
-    rewards: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>;
     /**
      * Construct and simulate a upgrade transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
@@ -218,13 +188,15 @@ export interface Client {
     registry: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
     /**
      * Construct and simulate a add_order transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * List `amount` shares for sale at `rate` stroops per share. The shares
-     * move into contract escrow in the same transaction, before the order is
-     * visible to anyone. Returns the new order id.
+     * List `amount` shares for sale at `rate` per share, in minimal units of
+     * the payment token. The shares move into contract escrow in the same
+     * transaction, before the order is visible to anyone. Returns the new
+     * order id.
      *
-     * Escrowed shares stop accruing rewards while listed, because
-     * rewards-distributor pays against the current balance and the balance is
-     * this contract's. Cancel or fill the order to start accruing again.
+     * While listed, the shares are held by this contract, so the income on
+     * them accrues to this contract's address, which has no way to claim it.
+     * What the seller had already earned is banked for them as the shares
+     * leave; cancelling the order makes the shares earn for them again.
      */
     add_order: ({ seller, amount, rate }: {
         seller: string;
@@ -263,18 +235,12 @@ export interface Client {
         order_id: u64;
     }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
-     * Construct and simulate a set_rewards transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * Point this market at the rewards distributor so filling buyers are
-     * settled by their own trade. Admin only.
-     *
-     * Admin rather than operator because a wrong address here fails every
-     * fill until it is corrected - it cannot misdirect money or escrow, but it
-     * can stop the market, and stopping the market is `set_available`'s job
-     * with its own event.
+     * Construct and simulate a open_orders transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * How many open orders `seller` has, out of `max_orders_per_seller`.
      */
-    set_rewards: ({ rewards }: {
-        rewards: string;
-    }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
+    open_orders: ({ seller }: {
+        seller: string;
+    }, options?: MethodOptions) => Promise<AssembledTransaction<u32>>;
     /**
      * Construct and simulate a share_token transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
@@ -327,9 +293,19 @@ export interface Client {
         new_admin: string;
     }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
+     * Construct and simulate a max_open_orders transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Most orders the book carries at once.
+     */
+    max_open_orders: (options?: MethodOptions) => Promise<AssembledTransaction<u32>>;
+    /**
      * Construct and simulate a cancel_transfer_admin transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
     cancel_transfer_admin: (options?: MethodOptions) => Promise<AssembledTransaction<null>>;
+    /**
+     * Construct and simulate a max_orders_per_seller transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Most open orders one seller may have.
+     */
+    max_orders_per_seller: (options?: MethodOptions) => Promise<AssembledTransaction<u32>>;
 }
 export declare class Client extends ContractClient {
     readonly options: ContractClientOptions;
@@ -360,7 +336,6 @@ export declare class Client extends ContractClient {
         order: (json: string) => AssembledTransaction<Option<Order>>;
         fee_to: (json: string) => AssembledTransaction<string>;
         orders: (json: string) => AssembledTransaction<Order[]>;
-        rewards: (json: string) => AssembledTransaction<Option<string>>;
         upgrade: (json: string) => AssembledTransaction<null>;
         max_rate: (json: string) => AssembledTransaction<bigint>;
         min_rate: (json: string) => AssembledTransaction<bigint>;
@@ -370,7 +345,7 @@ export declare class Client extends ContractClient {
         available: (json: string) => AssembledTransaction<boolean>;
         swap_order: (json: string) => AssembledTransaction<null>;
         close_order: (json: string) => AssembledTransaction<null>;
-        set_rewards: (json: string) => AssembledTransaction<null>;
+        open_orders: (json: string) => AssembledTransaction<number>;
         share_token: (json: string) => AssembledTransaction<string>;
         accept_admin: (json: string) => AssembledTransaction<null>;
         set_operator: (json: string) => AssembledTransaction<null>;
@@ -380,6 +355,8 @@ export declare class Client extends ContractClient {
         close_order_by: (json: string) => AssembledTransaction<null>;
         commission_bps: (json: string) => AssembledTransaction<number>;
         transfer_admin: (json: string) => AssembledTransaction<null>;
+        max_open_orders: (json: string) => AssembledTransaction<number>;
         cancel_transfer_admin: (json: string) => AssembledTransaction<null>;
+        max_orders_per_seller: (json: string) => AssembledTransaction<number>;
     };
 }

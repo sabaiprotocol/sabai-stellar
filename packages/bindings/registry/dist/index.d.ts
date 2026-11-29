@@ -4,22 +4,6 @@ import type { Option } from "@stellar/stellar-sdk/contract";
 export * from "@stellar/stellar-sdk";
 export * as contract from "@stellar/stellar-sdk/contract";
 export * as rpc from "@stellar/stellar-sdk/rpc";
-export type DataKey = {
-    tag: "KycProvider";
-    values: void;
-} | {
-    tag: "Paused";
-    values: void;
-} | {
-    tag: "Investor";
-    values: readonly [string];
-} | {
-    tag: "Participant";
-    values: readonly [string];
-} | {
-    tag: "Frozen";
-    values: readonly [string];
-};
 /**
  * Codes are unique across every contract in this deployment (registry 1xx,
  * share-token 2xx, sale 3xx, exchange 4xx, rewards 5xx). A cross-contract
@@ -160,10 +144,9 @@ export interface Client {
     operator: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
     /**
      * Construct and simulate a register transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * DEMO SHORTCUT - the caller admits THEMSELVES, so a reviewer can walk
-     * the whole flow on testnet without us running a KYC vendor. This
-     * entrypoint does not exist in a production deployment;
-     * `register_verified` is the real path.
+     * The caller admits THEMSELVES, so a reviewer can walk the whole flow on
+     * testnet without us running a KYC vendor. `register_verified` is the
+     * real path, and the only one a build without this feature has.
      */
     register: ({ user }: {
         user: string;
