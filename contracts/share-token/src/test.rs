@@ -897,3 +897,32 @@ fn shares_move_before_any_hook_is_connected() {
     assert_eq!(s.token.balance(&a), 6);
     assert_eq!(s.token.balance(&b), 4);
 }
+
+/// A burn changes the register of ownership, so the registry gates it like a
+/// transfer: not while the holder is frozen, and not while the deployment is
+/// halted. The shares are there to be revoked into custody, not deleted.
+#[test]
+fn a_frozen_holder_or_a_halted_deployment_cannot_burn() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let s = setup_full(&env);
+    let a = holder(&s);
+    s.registry.set_participant(&s.treasury, &true);
+    s.token.mint(&s.treasury, &SUPPLY);
+    s.token.transfer(&s.treasury, &a, &10);
+
+    s.registry.freeze(&s.provider, &a);
+    assert_eq!(s.token.try_burn(&a, &1), Err(code(205)));
+    s.registry.unfreeze(&s.provider, &a);
+
+    s.registry.pause(&s.admin);
+    assert_eq!(s.token.try_burn(&a, &1), Err(code(205)));
+    s.registry.resume();
+
+    assert_eq!(s.token.balance(&a), 10);
+    assert_eq!(s.token.total_supply(), SUPPLY);
+
+    // Unblocked, the holder may burn as before.
+    s.token.burn(&a, &1);
+    assert_eq!(s.token.total_supply(), SUPPLY - 1);
+}

@@ -1,4 +1,4 @@
-﻿//! Fractional share token: SEP-41 compatible, permissioned.
+//! Fractional share token: SEP-41 compatible, permissioned.
 //!
 //! One token is one indivisible share of the tokenized asset (decimals = 0),
 //! the same unit Sabai issues on Polygon.
@@ -20,43 +20,17 @@
 //! shares *of*: see `Terms`.
 #![no_std]
 
+mod errors;
+mod events;
+
+pub use errors::Error;
+
 use sabai_access as access;
 use sabai_interfaces::{BalanceHookClient, HookedToken, RegistryClient};
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    Address, BytesN, Env, MuxedAddress, String,
+    contract, contractimpl, contracttype, panic_with_error, token, Address, BytesN, Env,
+    MuxedAddress, String,
 };
-
-/// Codes are unique across every contract in this deployment (registry 1xx,
-/// share-token 2xx, sale 3xx, exchange 4xx, rewards 5xx). A cross-contract
-/// call surfaces the INNER contract's code, and a shared numbering is what
-/// lets the UI turn that code into the right sentence instead of guessing
-/// from whichever contract it happened to call.
-#[contracterror]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
-#[repr(u32)]
-pub enum Error {
-    NegativeAmount = 201,
-    InsufficientBalance = 202,
-    InsufficientAllowance = 203,
-    InvalidExpirationLedger = 204,
-    /// One side of the transfer is not cleared to hold shares.
-    NotAllowed = 205,
-    /// A balance or the total supply would exceed i128. Unreachable at any
-    /// real supply, checked because release-mode Rust wraps instead of
-    /// trapping.
-    Overflow = 206,
-    /// The mint would push the total supply past the cap fixed at deployment.
-    SupplyCapExceeded = 207,
-    /// `max_supply` must be a positive number of shares.
-    InvalidSupplyCap = 208,
-    /// The issuance already happened. There is no second one.
-    AlreadyIssued = 209,
-    /// `set_terms` was given an empty document hash, jurisdiction or URI.
-    IncompleteTerms = 210,
-    /// The rewards hook is connected once and cannot be changed afterwards.
-    RewardsHookAlreadySet = 211,
-}
 
 /// The legal wrapper these shares represent an interest in.
 ///
@@ -115,78 +89,6 @@ pub enum DataKey {
 pub struct AllowanceValue {
     pub amount: i128,
     pub expiration_ledger: u32,
-}
-
-// Events, SEP-41 style: amount as single-value data.
-
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Mint {
-    #[topic]
-    pub admin: Address,
-    #[topic]
-    pub to: Address,
-    pub amount: i128,
-}
-
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Transfer {
-    #[topic]
-    pub from: Address,
-    #[topic]
-    pub to: Address,
-    pub amount: i128,
-}
-
-#[contractevent(data_format = "vec")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Approve {
-    #[topic]
-    pub from: Address,
-    #[topic]
-    pub spender: Address,
-    pub amount: i128,
-    pub live_until_ledger: u32,
-}
-
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Burn {
-    #[topic]
-    pub from: Address,
-    pub amount: i128,
-}
-
-/// Shares taken from a holder without their signature and returned to
-/// custody. Published alongside the standard `Transfer` so a SEP-41 indexer
-/// stays correct while an auditor can still tell a confiscation from a trade.
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SharesRevoked {
-    #[topic]
-    pub from: Address,
-    pub amount: i128,
-}
-
-/// The issuer published or replaced the legal terms. The hash is in the log so
-/// a holder can prove which version of the documents was in force when they
-/// bought, without trusting whatever the URI serves today.
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TermsSet {
-    #[topic]
-    pub doc_hash: BytesN<32>,
-    pub uri: String,
-}
-
-/// The rewards distributor was connected. From this ledger on it is told about
-/// every balance change, which is what its accounting rests on.
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RewardsHookSet {
-    #[topic]
-    pub hook: Address,
 }
 
 fn checked_add(env: &Env, a: i128, b: i128) -> i128 {
@@ -324,7 +226,7 @@ fn burn_supply(env: &Env, from: &Address, amount: i128) {
     env.storage()
         .instance()
         .set(&DataKey::TotalSupply, &(supply - amount));
-    Burn {
+    events::Burn {
         from: from.clone(),
         amount,
     }
@@ -425,7 +327,7 @@ impl ShareToken {
         notify(&env, &to, before, credited);
         access::extend_instance_ttl(&env);
 
-        Mint { admin, to, amount }.publish(&env);
+        events::Mint { admin, to, amount }.publish(&env);
     }
 
     /// Move `amount` shares from `from` to the treasury without the holder's
@@ -456,12 +358,12 @@ impl ShareToken {
         move_tokens(&env, &from, &treasury, amount);
         access::extend_instance_ttl(&env);
 
-        SharesRevoked {
+        events::SharesRevoked {
             from: from.clone(),
             amount,
         }
         .publish(&env);
-        Transfer {
+        events::Transfer {
             from,
             to: treasury,
             amount,
@@ -492,7 +394,7 @@ impl ShareToken {
         env.storage().instance().set(&DataKey::Terms, &terms);
         access::extend_instance_ttl(&env);
 
-        TermsSet {
+        events::TermsSet {
             doc_hash: terms.doc_hash,
             uri: terms.uri,
         }
@@ -520,7 +422,7 @@ impl ShareToken {
         }
         env.storage().instance().set(&DataKey::RewardsHook, &hook);
         access::extend_instance_ttl(&env);
-        RewardsHookSet { hook }.publish(&env);
+        events::RewardsHookSet { hook }.publish(&env);
     }
 
     /// The legal wrapper, if the issuer has published one. `None` is a real
@@ -641,7 +543,7 @@ impl token::TokenInterface for ShareToken {
                 .extend_ttl(&key, live_for, live_for);
         }
 
-        Approve {
+        events::Approve {
             from,
             spender,
             amount,
@@ -666,7 +568,7 @@ impl token::TokenInterface for ShareToken {
         require_allowed(&env, &to_addr);
         move_tokens(&env, &from, &to_addr, amount);
         access::extend_instance_ttl(&env);
-        Transfer {
+        events::Transfer {
             from,
             to: to_addr,
             amount,
@@ -682,18 +584,24 @@ impl token::TokenInterface for ShareToken {
         spend_allowance(&env, &from, &spender, amount);
         move_tokens(&env, &from, &to, amount);
         access::extend_instance_ttl(&env);
-        Transfer { from, to, amount }.publish(&env);
+        events::Transfer { from, to, amount }.publish(&env);
     }
 
+    /// Destroying shares is a movement of shares like any other, so it asks
+    /// the registry first. Otherwise a holder who has been frozen pending an
+    /// order to hand their shares over could simply delete them, and a halted
+    /// deployment would still have its supply changing underneath it.
     fn burn(env: Env, from: Address, amount: i128) {
         from.require_auth();
         check_non_negative(&env, amount);
+        require_allowed(&env, &from);
         burn_supply(&env, &from, amount);
     }
 
     fn burn_from(env: Env, spender: Address, from: Address, amount: i128) {
         spender.require_auth();
         check_non_negative(&env, amount);
+        require_allowed(&env, &from);
         spend_allowance(&env, &from, &spender, amount);
         burn_supply(&env, &from, amount);
     }
