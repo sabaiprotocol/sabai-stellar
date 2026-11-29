@@ -1,5 +1,5 @@
 import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from '@/lib/calls';
-import { formatBps, formatXlm, shortAddress, xlmToStroops } from '@/lib/format';
+import { formatAmount, formatBps, formatXlm, shortAddress, xlmToStroops } from '@/lib/format';
 import { type AdminState, DEPLOYMENT } from '@/lib/stellar';
 
 const { quorum, signers } = DEPLOYMENT.governance;
@@ -163,7 +163,7 @@ export const PANELS: AdminPanel[] = [
       {
         title: 'Deposit a reward round',
         text: [
-          `Distribute XLM pro rata across all ${DEPLOYMENT.asset.totalShares} shares (\`deposit\`), to whoever holds them at that moment. Holders then claim from their portfolio. Safe for a hot key because the money only moves inward: nothing in that contract sends it anywhere but to a holder claiming their own share.`,
+          `Distribute XLM pro rata across all ${formatAmount(DEPLOYMENT.asset.totalShares)} shares (\`deposit\`), to whoever holds them at that moment. Holders then claim from their portfolio. Safe for a hot key because the money only moves inward: nothing in that contract sends it anywhere but to a holder claiming their own share.`,
         ],
         signer: 'operator',
         field: { label: 'Reward round amount in XLM', placeholder: '50', inputMode: 'decimal' },
