@@ -1,17 +1,16 @@
 'use client';
 
-import { useCallback, useState } from 'react';
 import { ConnectCard } from '@/components/ConnectCard';
 import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
-import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
 import { readFailure, useAdminFeed, useAdminState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
-import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from '@/lib/calls';
-import { formatXlm, shortAddress, xlmToStroops } from '@/lib/format';
+import { shortAddress } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER, hasConsoleAccess } from '@/lib/stellar';
+import { ActionCard } from './ActionCard';
 import styles from './AdminView.module.scss';
+import { PANELS, type Signer, STATS } from './actions';
 
 const ADMIN = DEPLOYMENT.accounts.admin;
 const OPERATOR = DEPLOYMENT.accounts.operator;
@@ -22,7 +21,7 @@ const CONTRACTS: { name: string; id: string }[] = [
   { name: 'Share token', id: DEPLOYMENT.contracts.shareToken },
   { name: 'Asset sale', id: DEPLOYMENT.contracts.assetSale },
   { name: 'Asset exchange', id: DEPLOYMENT.contracts.exchange },
-  { name: 'Rewards', id: DEPLOYMENT.contracts.rewards },
+  { name: 'Rewards distributor', id: DEPLOYMENT.contracts.rewards },
 ];
 
 /**
@@ -64,12 +63,8 @@ const ADMIN_ONLY: { title: string; text: string; how: string }[] = [
 /** Operator console: the switches one hot key holds, and the state behind them. */
 export function AdminView() {
   const { status, address } = useWallet();
-  /** `meta` is the label of the action, so only its own button spins. */
+  /** One transaction at a time across the console; `meta` is the button's id. */
   const tx = useTxAction<string>();
-
-  const [fundAmount, setFundAmount] = useState('');
-  const [rewardAmount, setRewardAmount] = useState('');
-  const [orderId, setOrderId] = useState('');
 
   const isOperator = address === OPERATOR;
   const isAdminAccount = address === ADMIN;
@@ -78,15 +73,6 @@ export function AdminView() {
   const state = stateQuery.data ?? null;
   const feedQuery = useAdminFeed(isOperator || isAdminAccount);
   const feed = feedQuery.data?.items ?? null;
-
-  const runTx = tx.run;
-  /** Every write goes through the same padded-fee path the rest of the app uses. */
-  const run = useCallback(
-    async (label: string, call: ContractCall) => {
-      await runTx(call, label);
-    },
-    [runTx],
-  );
 
   if (status !== 'connected' || !address) {
     return (
@@ -116,10 +102,10 @@ export function AdminView() {
     );
   }
 
-  const busy = tx.busy;
-  /** Only the button that started the call spins; the rest just go disabled. */
-  const running = (label: string) => tx.state.step === 'signing' && tx.state.meta === label;
-  const halted = state?.paused === true;
+  const allowed: Record<Signer, boolean> = {
+    operator: isOperator,
+    'any-account': !isAdminAccount,
+  };
   // The roles come off the registry, not out of the deployment file this build
   // was compiled against. If they disagree, a role was rotated since and the
   // buttons below would be aimed at the wrong key.
@@ -153,335 +139,33 @@ export function AdminView() {
       {stateError && <LoadError message={stateError} onRetry={stateQuery.refetch} />}
 
       <div className={styles.stats}>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Share price</span>
-          <span className={styles.statValue}>
-            {state ? `${formatXlm(state.sale.priceStroops)} XLM` : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Sale status</span>
-          <span className={styles.statValue}>
-            {state ? (state.sale.available ? 'Open' : 'Closed') : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Deployment</span>
-          <span className={styles.statValue}>{state ? (halted ? 'HALTED' : 'Live') : '…'}</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Held / supply</span>
-          <span className={styles.statValue}>
-            {state ? `${state.totalSupply - state.sale.remaining} / ${state.totalSupply}` : '…'}
-          </span>
-        </div>
-        {/* Held here vs actually on offer: a closed sale is sitting on
-            inventory it will not sell, and the two numbers diverge. */}
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Inventory / on offer</span>
-          <span className={styles.statValue}>
-            {state ? `${state.sale.remaining} / ${state.sale.forSale}` : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Commission sale / market</span>
-          <span className={styles.statValue}>
-            {state
-              ? `${state.sale.commissionBps / 100}% / ${state.exchange.commissionBps / 100}%`
-              : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Buyback pool</span>
-          <span className={styles.statValue}>
-            {state ? `${formatXlm(state.buybackPool)} XLM` : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Rewards deposited</span>
-          <span className={styles.statValue}>
-            {state ? `${formatXlm(state.rewardsDeposited)} XLM` : '…'}
-          </span>
-        </div>
-        {/* The solvency pair. Read off the contract, not computed here: the
-            pool has to cover every claim still outstanding. */}
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Rewards pool / owed</span>
-          <span className={styles.statValue}>
-            {state
-              ? `${formatXlm(state.rewardsPool)} / ${formatXlm(state.rewardsOutstanding)} XLM`
-              : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Exchange status</span>
-          <span className={styles.statValue}>
-            {state ? (state.exchange.available ? 'Open' : 'Paused') : '…'}
-          </span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Open orders / escrow</span>
-          <span className={styles.statValue}>
-            {state ? `${state.openOrders} / ${state.escrowedShares}` : '…'}
-          </span>
-        </div>
-        {/* Read from the registry, not from the deployment file: a role rotated
-            after this build was made would otherwise show the old key. */}
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Handover pending</span>
-          <span className={styles.statValue}>
-            {state
-              ? state.roles.pendingAdmin
-                ? shortAddress(state.roles.pendingAdmin)
-                : 'no'
-              : '…'}
-          </span>
-        </div>
+        {STATS.map((stat) => (
+          <div key={stat.label} className={styles.stat}>
+            <span className={styles.statLabel}>{stat.label}</span>
+            <span className={styles.statValue}>{state ? stat.value(state) : '…'}</span>
+          </div>
+        ))}
       </div>
 
-      <section className={styles.panel}>
-        <h3 className={styles.panelTitle}>
-          Incident switch <span className={styles.panelHint}>compliance-registry contract</span>
-        </h3>
-        <div className={styles.actions}>
-          <div className={styles.action}>
-            <span className={styles.actionTitle}>Halt every movement of shares</span>
-            <span className={styles.actionText}>
-              One transaction against the registry stops minting, transfers, purchases, buybacks,
-              listings and fills across all five contracts — every write asks this contract whether
-              an address may hold shares, so nothing else needs a pause of its own. Rent already
-              earned stays claimable: halting the asset is not the same as withholding a
-              holder&rsquo;s money. Suspending one investor is the KYC provider&rsquo;s{' '}
-              <code>freeze</code>, not this.
-            </span>
-            <span className={styles.actionText}>
-              Lifting it needs {quorum} of {signers} admin signatures, which is why there is no
-              Resume button here.
-            </span>
-            <div className={styles.actionRow}>
-              <button
-                type='button'
-                className={`${styles.button} ${styles.buttonGhost}`}
-                disabled={busy || !isOperator || halted}
-                onClick={() => run('Halt deployment', registryCall('pause', { caller: address }))}
-              >
-                {running('Halt deployment') && <Spinner />}
-                {halted ? 'Halted' : 'Halt'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className={styles.panel}>
-        <h3 className={styles.panelTitle}>
-          Markets <span className={styles.panelHint}>asset-sale and asset-exchange contracts</span>
-        </h3>
-        <div className={styles.actions}>
-          <div className={styles.action}>
-            <span className={styles.actionTitle}>Primary sale</span>
-            <span className={styles.actionText}>
-              Open or close new purchases (<code>set_available</code>). Selling back to the buyback
-              pool keeps working either way: closing distribution must not trap a holder who wants
-              out.
-            </span>
-            <div className={styles.actionRow}>
-              <button
-                type='button'
-                className={styles.button}
-                disabled={busy || !isOperator || state?.sale.available === true}
-                onClick={() =>
-                  run('Open sale', saleCall('set_available', { caller: address, available: true }))
-                }
-              >
-                {running('Open sale') && <Spinner />}
-                Open
-              </button>
-              <button
-                type='button'
-                className={`${styles.button} ${styles.buttonGhost}`}
-                disabled={busy || !isOperator || state?.sale.available === false}
-                onClick={() =>
-                  run(
-                    'Close sale',
-                    saleCall('set_available', { caller: address, available: false }),
-                  )
-                }
-              >
-                {running('Close sale') && <Spinner />}
-                Close
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.action}>
-            <span className={styles.actionTitle}>Secondary market</span>
-            <span className={styles.actionText}>
-              Pause new orders and fills. Sellers can always cancel and reclaim their escrow.
-            </span>
-            <div className={styles.actionRow}>
-              <button
-                type='button'
-                className={styles.button}
-                disabled={busy || !isOperator || state?.exchange.available === true}
-                onClick={() =>
-                  run(
-                    'Open exchange',
-                    exchangeCall('set_available', { caller: address, available: true }),
-                  )
-                }
-              >
-                {running('Open exchange') && <Spinner />}
-                Open
-              </button>
-              <button
-                type='button'
-                className={`${styles.button} ${styles.buttonGhost}`}
-                disabled={busy || !isOperator || state?.exchange.available === false}
-                onClick={() =>
-                  run(
-                    'Pause exchange',
-                    exchangeCall('set_available', { caller: address, available: false }),
-                  )
-                }
-              >
-                {running('Pause exchange') && <Spinner />}
-                Pause
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.action}>
-            <span className={styles.actionTitle}>Force-cancel an order</span>
-            <span className={styles.actionText}>
-              Moderation tool (<code>close_order_by</code>): the escrowed shares always go back to
-              the seller, never to whoever cancelled it. That is what makes it safe to leave with a
-              hot key.
-            </span>
-            <div className={styles.actionRow}>
-              <input
-                className={styles.input}
-                value={orderId}
-                onChange={(e) => setOrderId(e.target.value)}
-                placeholder='order id'
-                inputMode='numeric'
-                aria-label='Order id to force-cancel'
+      {PANELS.map((panel) => (
+        <section key={panel.title} className={styles.panel}>
+          <h3 className={styles.panelTitle}>
+            {panel.title} <span className={styles.panelHint}>{panel.hint}</span>
+          </h3>
+          <div className={styles.actions}>
+            {panel.actions.map((action) => (
+              <ActionCard
+                key={action.title}
+                action={action}
+                address={address}
+                state={state}
+                allowed={allowed[action.signer]}
+                tx={tx}
               />
-              <button
-                type='button'
-                className={`${styles.button} ${styles.buttonGhost}`}
-                disabled={busy || !isOperator || !/^\d+$/.test(orderId.trim())}
-                onClick={() =>
-                  run(
-                    'Force-cancel order',
-                    exchangeCall('close_order_by', {
-                      caller: address,
-                      order_id: BigInt(orderId.trim()),
-                    }),
-                  )
-                }
-              >
-                {running('Force-cancel order') && <Spinner />}
-                Cancel
-              </button>
-            </div>
+            ))}
           </div>
-        </div>
-      </section>
-
-      <section className={styles.panel}>
-        <h3 className={styles.panelTitle}>
-          Money in{' '}
-          <span className={styles.panelHint}>rewards-distributor and the buyback pool</span>
-        </h3>
-        <div className={styles.actions}>
-          <div className={styles.action}>
-            <span className={styles.actionTitle}>Deposit a reward round</span>
-            <span className={styles.actionText}>
-              Distribute XLM pro rata across all {DEPLOYMENT.asset.totalShares} shares (
-              <code>deposit</code>). Holders then claim from their portfolio. Safe for a hot key
-              because the money only moves inward: nothing in that contract sends it anywhere but to
-              a holder claiming their own share.
-            </span>
-            <div className={styles.actionRow}>
-              <input
-                className={styles.input}
-                value={rewardAmount}
-                onChange={(e) => setRewardAmount(e.target.value)}
-                placeholder='50'
-                inputMode='decimal'
-                aria-label='Reward round amount in XLM'
-              />
-              <button
-                type='button'
-                className={styles.button}
-                disabled={busy || !isOperator || xlmToStroops(rewardAmount) === null}
-                onClick={() => {
-                  const stroops = xlmToStroops(rewardAmount);
-                  if (stroops === null) return;
-                  run(
-                    'Deposit rewards',
-                    rewardsCall('deposit', { from: address, amount: stroops }),
-                  );
-                }}
-              >
-                {running('Deposit rewards') && <Spinner />}
-                Deposit
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.action}>
-            <span className={styles.actionTitle}>Fund the buyback pool</span>
-            <span className={styles.actionText}>
-              Move XLM from this wallet into the pool that pays instant sell-backs (
-              <code>fund_buyback</code>). Permissionless — anyone may top it up, so this one needs
-              no role at all.
-            </span>
-            <div className={styles.actionRow}>
-              <input
-                className={styles.input}
-                value={fundAmount}
-                onChange={(e) => setFundAmount(e.target.value)}
-                placeholder='500'
-                inputMode='decimal'
-                aria-label='Amount to add to the buyback pool, in XLM'
-              />
-              {/* Permissionless in the contract, but still sourced by the
-                  connected account - and the multisig cannot source anything
-                  with the one signature Freighter can give it. */}
-              <button
-                type='button'
-                className={styles.button}
-                disabled={busy || isAdminAccount || xlmToStroops(fundAmount) === null}
-                onClick={() => {
-                  const stroops = xlmToStroops(fundAmount);
-                  if (stroops === null) return;
-                  run('Fund buyback', saleCall('fund_buyback', { from: address, amount: stroops }));
-                }}
-              >
-                {running('Fund buyback') && <Spinner />}
-                Fund
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {tx.state.step === 'signing' && (
-          <p className={styles.actionText}>
-            {tx.state.meta} — {tx.label}
-          </p>
-        )}
-        {tx.state.step === 'done' && (
-          <p className={styles.result}>
-            {tx.state.meta} confirmed —{' '}
-            <a href={`${EXPLORER}/tx/${tx.state.hash}`} target='_blank' rel='noreferrer'>
-              view transaction ↗
-            </a>
-          </p>
-        )}
-        {tx.state.step === 'error' && <p className={styles.error}>{tx.state.message}</p>}
-      </section>
+        </section>
+      ))}
 
       <section className={styles.panel}>
         <h3 className={styles.panelTitle}>
@@ -489,8 +173,8 @@ export function AdminView() {
           <span className={styles.panelHint}>not reachable from a browser wallet</span>
         </h3>
         <p className={styles.actionText}>
-          The admin is a Stellar account with three signers, a medium threshold of {quorum} and a
-          master key of weight 0 — enforced by the network, not by this page.{' '}
+          The admin is a Stellar account with {signers} signers, a medium threshold of {quorum} and
+          a master key of weight 0 — enforced by the network, not by this page.{' '}
           <a href={`${EXPLORER}/account/${ADMIN}`} target='_blank' rel='noreferrer'>
             see its signers ↗
           </a>
@@ -519,7 +203,9 @@ export function AdminView() {
         ) : (
           <ul className={styles.feed}>
             {feed.map((e) => (
-              <li key={`${e.txHash}-${e.name}-${e.actors.join()}`} className={styles.row}>
+              // The event id: two events of one transaction can share a name
+              // and every actor, and then the hash, name and actors collide.
+              <li key={e.id} className={styles.row}>
                 <span className={styles.rowName}>{e.name}</span>
                 <span className={styles.rowActors}>
                   {e.actors.map((a) => shortAddress(a)).join(' → ') || '—'}

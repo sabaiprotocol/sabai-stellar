@@ -95,6 +95,15 @@
   align-items: center;
 }
 
+/* UI/Button fills its container; in a row beside a field it sizes to its label.
+   Two classes, so this wins over the button module whatever the load order. */
+.actionRow > .rowButton {
+  width: auto;
+  flex: 0 0 auto;
+  min-height: toRem(36);
+  white-space: nowrap;
+}
+
 .input {
   flex: 1 1 auto;
   min-width: 0;
@@ -111,61 +120,6 @@
     outline: none;
     border-color: var(--brand-500);
   }
-}
-
-.button {
-  appearance: none;
-  border: none;
-  cursor: pointer;
-  font: inherit;
-  font-size: toRem(12);
-  font-weight: 600;
-  white-space: nowrap;
-  /* Inline-flex rather than block: the spinner sits beside the label while it
-     runs, and the button keeps its width when there is none. */
-  display: inline-flex;
-  align-items: center;
-  column-gap: toRem(6);
-  padding: toRem(8) toRem(14);
-  border-radius: toRem(8);
-  background: var(--brand-500);
-  color: #fff;
-  transition: opacity 0.3s;
-
-  &:hover:not(:disabled) {
-    opacity: 0.85;
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-}
-
-.buttonGhost {
-  background: var(--bg-gray-25);
-  color: var(--text-gray-600);
-
-  &:hover:not(:disabled) {
-    background: var(--bg-gray-50);
-    opacity: 1;
-  }
-}
-
-.result {
-  font-size: toRem(12);
-  color: var(--success-500);
-  overflow-wrap: anywhere;
-
-  a {
-    color: var(--brand-500);
-  }
-}
-
-.error {
-  font-size: toRem(12);
-  color: var(--error-500);
-  overflow-wrap: anywhere;
 }
 
 /* Global event feed. */
