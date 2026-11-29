@@ -1,12 +1,16 @@
 ﻿# Why Stellar, measured on both chains
 
 The Polygon column here is not a benchmark. It is **2,285 real mainnet
-transactions** from five live Sabai assets — Layan Green Park L-111 and Layan
-Verde B2 304, B2 308, B9 305 and B3 210 — between 2025-10-04 and 2026-08-04,
-pulled from Blockscout and reduced to a median per operation. Every successful
-transaction to each asset's three contracts is in the sample; nothing is
-sub-sampled. The Stellar column is `feeCharged` from the ledger, taken from the
-deployment this repository points at.
+transactions** from five Sabai assets — Layan Green Park L-111 and Layan Verde
+B2 304, B2 308, B9 305 and B3 210 — made between 2025-10-04 and 2026-08-04,
+while all five were live, pulled from Blockscout and reduced to a median per
+operation. Every successful transaction to each asset's three contracts is in
+the sample; nothing is sub-sampled. The Stellar column is `feeCharged` from the
+ledger, taken from the deployment this repository points at.
+
+Status as of November 2026: B2 304, B2 308 and B9 305 are live and paid income
+in November 2026; L-111 is in exit: 495 of the 516 tokens sold have been bought
+back by the issuer; B3 210 has exited, with capital returned to holders.
 
 Prices: POL $0.072795, XLM $0.174268 (CoinGecko, 2026-08-03). Every Stellar
 figure in the table below comes from one warm run of `npm run smoke-buy` and the

@@ -193,9 +193,11 @@ per operation, measured on both chains rather than modelled.
 
 ## Why Stellar, in three numbers
 
-Measured from **2,285 real Polygon mainnet transactions** across five live
-Sabai assets, against `feeCharged` on this deployment. Full tables, methodology
-and per-transaction links: **[docs/WHY-STELLAR.md](docs/WHY-STELLAR.md)**.
+Measured from **2,285 real Polygon mainnet transactions** across five Sabai
+assets that were live during the measurement window (4 October 2025 – 4 August
+2026), against `feeCharged` on this deployment. Full tables, methodology,
+per-transaction links and the current status of each asset:
+**[docs/WHY-STELLAR.md](docs/WHY-STELLAR.md)**.
 
 - **Income distribution stops scaling with holders.** Paying out one round on
   Polygon means pushing to every holder in batches: **189** `addRewardsGroup`
