@@ -19,6 +19,9 @@
   border-radius: toRem(16) toRem(16) toRem(24) toRem(24);
   box-shadow: toRem(8) toRem(8) toRem(34) 0 var(--shadow-primary);
   animation: rise 0.3s cubic-bezier(0.21, 1.02, 0.55, 1) both;
+  /* Focused by script when the dialog opens, never by Tab - so the ring
+     would only ever outline the whole sheet. */
+  outline: none;
 }
 
 .close {
@@ -37,8 +40,13 @@
   cursor: pointer;
   transition: background 0.3s;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--bg-gray-50);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 }
 

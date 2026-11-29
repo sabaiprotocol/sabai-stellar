@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useCallback, useState } from 'react';
 import { Icon } from '@/components/UI/Icon';
@@ -60,7 +60,7 @@ export function AccountModal({
       <div className={styles.identity}>
         <span className={styles.avatar}>
           {address.slice(1, 3)}
-          <span className={styles.statusDot} />
+          <span className={styles.statusDot} aria-hidden='true' />
         </span>
         <span className={styles.identityBody}>
           <span className={styles.identityLabel}>Address</span>
@@ -85,7 +85,9 @@ export function AccountModal({
         <button type='button' className={styles.menuItem} onClick={copyAddress}>
           <Icon name='copy-file' />
           Copy address
-          {copied && <span className={styles.menuHint}>Copied</span>}
+          <span className={styles.menuHint} role='status'>
+            {copied && 'Copied'}
+          </span>
         </button>
 
         <a
@@ -122,7 +124,11 @@ export function AccountModal({
         </button>
       </div>
 
-      {error && <p className={styles.error}>{error}</p>}
+      {error && (
+        <p className={styles.error} role='alert'>
+          {error}
+        </p>
+      )}
 
       <p className={styles.note}>
         Disconnecting only clears the session in this browser — Freighter keeps the site approved,

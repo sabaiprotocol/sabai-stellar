@@ -65,7 +65,7 @@ export function AssetCard({ sale, onPurchased }: Props) {
 
         <div className={styles.body}>
           <div className={styles.cost}>
-            <h1 className={styles.costTitle}>{DEMO_ASSET.name}</h1>
+            <h2 className={styles.costTitle}>{DEMO_ASSET.name}</h2>
             {totalValueXlm ? (
               <div className={styles.costAmount}>{totalValueXlm} XLM</div>
             ) : (
@@ -78,7 +78,7 @@ export function AssetCard({ sale, onPurchased }: Props) {
 
           <div className={styles.statsBlock}>
             <div className={styles.statsItem}>
-              <h4 className={styles.statsTitle}>Share price</h4>
+              <h3 className={styles.statsTitle}>Share price</h3>
               <div className={`${styles.statsValue} ${styles.statsPrice}`}>
                 {sale ? (
                   <b>{formatXlm(sale.priceStroops)} XLM</b>
@@ -88,7 +88,7 @@ export function AssetCard({ sale, onPurchased }: Props) {
               </div>
             </div>
             <div className={styles.statsItem}>
-              <h4 className={styles.statsTitle}>Shares available</h4>
+              <h3 className={styles.statsTitle}>Shares available</h3>
               <div className={`${styles.statsValue} ${styles.statsYield}`}>
                 {sale ? (
                   <b>

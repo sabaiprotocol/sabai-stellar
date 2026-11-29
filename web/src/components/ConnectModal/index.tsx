@@ -55,7 +55,7 @@ export function ConnectModal({ installed, status, network, error, onConnect, onC
               </span>
               <div>
                 <div className={styles.walletName}>Freighter</div>
-                <div className={styles.walletMeta}>
+                <div className={styles.walletMeta} role='status'>
                   {installed === null && 'Checking extension…'}
                   {installed === false && 'Extension not detected'}
                   {installed === true && 'Browser extension'}
@@ -64,7 +64,7 @@ export function ConnectModal({ installed, status, network, error, onConnect, onC
             </div>
 
             {installed === null && (
-              <span className={styles.actionLoading} aria-label='Checking extension'>
+              <span className={styles.actionLoading} aria-hidden='true'>
                 <span className={styles.spinner} />
               </span>
             )}
@@ -96,12 +96,16 @@ export function ConnectModal({ installed, status, network, error, onConnect, onC
             </p>
           )}
           {status === 'wrong-network' && (
-            <p className={styles.warning}>
+            <p className={styles.warning} role='alert'>
               Freighter is on <b>{network}</b>. Open the extension, switch the network to{' '}
               <b>Testnet</b> and press Connect again.
             </p>
           )}
-          {error && <p className={styles.error}>{error}</p>}
+          {error && (
+            <p className={styles.error} role='alert'>
+              {error}
+            </p>
+          )}
 
           <p className={styles.footnote}>
             Testnet only — transactions cost nothing. After connecting you can top up free test XLM

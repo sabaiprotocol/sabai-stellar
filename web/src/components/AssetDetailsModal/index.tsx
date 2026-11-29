@@ -1,11 +1,11 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useState } from 'react';
 import { AllocationDonut } from '@/components/AllocationDonut';
 import { DetailGallery } from '@/components/DetailGallery';
 import { DocumentModal } from '@/components/DocumentModal';
 import { DocumentsList } from '@/components/DocumentsList';
-import { TabsNav } from '@/components/TabsNav';
+import { TabPanel, TabsNav } from '@/components/TabsNav';
 import { Icon } from '@/components/UI/Icon';
 import { Modal } from '@/components/UI/Modal';
 import { DEMO_ASSET } from '@/config/asset';
@@ -118,10 +118,16 @@ export function AssetDetailsModal({ sale, onClose }: Props) {
             </div>
 
             <div className={styles.tabs}>
-              <TabsNav tabs={TABS} activeValue={tab} onTabClick={setTab} />
+              <TabsNav
+                id='asset-details'
+                label='Asset details'
+                tabs={TABS}
+                activeValue={tab}
+                onTabClick={setTab}
+              />
             </div>
 
-            <div className={styles.content}>
+            <TabPanel id='asset-details' activeValue={tab} className={styles.content}>
               {tab === 'description' && (
                 <div className={styles.overview}>
                   <div className={styles.overviewMain}>
@@ -345,7 +351,7 @@ export function AssetDetailsModal({ sale, onClose }: Props) {
               <p className={styles.disclaimer}>
                 Fictional demo asset on Stellar testnet — not an offer of securities.
               </p>
-            </div>
+            </TabPanel>
           </>
         )}
       </Modal>

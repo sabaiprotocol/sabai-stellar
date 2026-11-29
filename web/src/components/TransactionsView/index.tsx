@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, DataTable, type TableRow, TxHash } from '@/components/DataTable';
-import { TabsNav } from '@/components/TabsNav';
+import { TabPanel, TabsNav } from '@/components/TabsNav';
 import { Button } from '@/components/UI/Button';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
@@ -254,33 +254,41 @@ export function TransactionsView() {
           </p>
         </div>
 
-        <TabsNav tabs={TABS} activeValue={tab} onTabClick={setTab} />
+        <TabsNav
+          id='history'
+          label='Transaction types'
+          tabs={TABS}
+          activeValue={tab}
+          onTabClick={setTab}
+        />
 
-        <div className={styles.summary}>
-          {summaryFor(tab, filtered).map((s) => (
-            <div key={s.label} className={styles.stat}>
-              <span className={styles.statLabel}>{s.label}</span>
-              <span className={styles.statValue}>{s.value}</span>
+        <TabPanel id='history' activeValue={tab}>
+          <div className={styles.summary}>
+            {summaryFor(tab, filtered).map((s) => (
+              <div key={s.label} className={styles.stat}>
+                <span className={styles.statLabel}>{s.label}</span>
+                <span className={styles.statValue}>{s.value}</span>
+              </div>
+            ))}
+          </div>
+
+          {records === null ? (
+            <div className={styles.empty}>
+              <p className={styles.emptyText}>Reading contract events from Soroban RPC…</p>
             </div>
-          ))}
-        </div>
-
-        {records === null ? (
-          <div className={styles.empty}>
-            <p className={styles.emptyText}>Reading contract events from Soroban RPC…</p>
-          </div>
-        ) : filtered.length > 0 ? (
-          <DataTable
-            headers={headers}
-            template={template}
-            rows={filtered.map((r) => rowFor(r, tab))}
-          />
-        ) : (
-          <div className={styles.empty}>
-            <h3 className={styles.emptyTitle}>Nothing here yet</h3>
-            <p className={styles.emptyText}>{EMPTY_TEXT[tab]}</p>
-          </div>
-        )}
+          ) : filtered.length > 0 ? (
+            <DataTable
+              headers={headers}
+              template={template}
+              rows={filtered.map((r) => rowFor(r, tab))}
+            />
+          ) : (
+            <div className={styles.empty}>
+              <h3 className={styles.emptyTitle}>Nothing here yet</h3>
+              <p className={styles.emptyText}>{EMPTY_TEXT[tab]}</p>
+            </div>
+          )}
+        </TabPanel>
       </section>
     </main>
   );

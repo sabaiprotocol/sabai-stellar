@@ -1,3 +1,9 @@
+/* A panel that only carries the tabpanel role: its children stay direct
+   children of whatever grid the page lays them out in. */
+.panel {
+  display: contents;
+}
+
 .nav {
   overflow-x: auto;
   /* overflow-y must be stated: leaving it `visible` next to a non-visible

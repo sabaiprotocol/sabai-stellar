@@ -21,7 +21,14 @@ export function MobileMenu({ open, onClose }: Props) {
   const items = navItemsFor(address);
 
   return (
-    <nav className={`${styles.menu} ${open ? styles.open : ''}`} aria-hidden={!open}>
+    // `inert` while closed: the panel is only moved off-screen, so without it
+    // Tab would walk through a dozen links nobody can see.
+    <nav
+      className={`${styles.menu} ${open ? styles.open : ''}`}
+      aria-label='Site'
+      aria-hidden={!open}
+      inert={!open}
+    >
       <ul className={styles.list}>
         {items.map((item) => {
           const active = isNavActive(item.href, pathname);
@@ -66,7 +73,7 @@ export function MobileMenu({ open, onClose }: Props) {
             rel='noreferrer'
             onClick={onClose}
           >
-            Share token (SLR1) ↗
+            Share token ({DEPLOYMENT.asset.symbol}) ↗
           </a>
         </li>
       </ul>

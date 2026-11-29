@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -30,7 +30,7 @@ export function Sidebar() {
 
       <ToggleSidebar className={styles.toggle} />
 
-      <nav className={styles.menu}>
+      <nav className={styles.menu} aria-label='Sections'>
         <ul>
           {items.map((item) => {
             const active = isNavActive(item.href, pathname);
@@ -40,6 +40,8 @@ export function Sidebar() {
                   href={item.href}
                   className={`${styles.link} ${active ? styles.active : ''}`}
                   aria-current={active ? 'page' : undefined}
+                  // The slim rail hides the text, and the icon alone has no name.
+                  aria-label={item.label}
                 >
                   {item.icon}
                   <span>{item.label}</span>

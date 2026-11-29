@@ -8,7 +8,7 @@ export function PropertySpecs() {
     <ul className={styles.specs}>
       {DEMO_ASSET.specs.map((s) => (
         <li key={s.icon} className={styles.spec} title={s.label}>
-          <Icon name={s.icon} className={styles.icon} />
+          <Icon name={s.icon} className={styles.icon} label={s.label} />
           <span className={styles.value}>{s.value}</span>
         </li>
       ))}

@@ -10,7 +10,7 @@ import { MyOrders } from '@/components/MyOrders';
 import { PurchaseModal } from '@/components/PurchaseModal';
 import { SellChoiceModal, type SellRoute } from '@/components/SellChoiceModal';
 import { SellModal } from '@/components/SellModal';
-import { TabsNav } from '@/components/TabsNav';
+import { TabPanel, TabsNav } from '@/components/TabsNav';
 import { Button } from '@/components/UI/Button';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
@@ -340,10 +340,18 @@ export function PortfolioView() {
   return (
     <main className={styles.layout}>
       <div className={styles.tabs}>
-        <TabsNav tabs={TABS} activeValue={tab} onTabClick={setTab} />
+        <TabsNav
+          id='portfolio'
+          label='Portfolio sections'
+          tabs={TABS}
+          activeValue={tab}
+          onTabClick={setTab}
+        />
       </div>
 
-      {tab === 'assets' ? renderAssets() : renderOrders()}
+      <TabPanel id='portfolio' activeValue={tab}>
+        {tab === 'assets' ? renderAssets() : renderOrders()}
+      </TabPanel>
 
       <p className={styles.note}>
         Wallet {shortAddress(address)} — full on-chain history on{' '}
