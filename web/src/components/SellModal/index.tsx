@@ -92,7 +92,11 @@ export function SellModal({ owned, onClose }: Props) {
         disabled={busy || payoutStroops === null || worthless || amount === 0 || poolTooSmall}
       >
         {txLabel ??
-          (payoutStroops !== null ? `Sell for ${formatXlm(payoutStroops)} XLM` : 'Loading…')}
+          (amount === 0
+            ? 'No shares left to sell'
+            : payoutStroops !== null
+              ? `Sell for ${formatXlm(payoutStroops)} XLM`
+              : 'Loading…')}
       </Button>
 
       {quoteError && <LoadError message={quoteError} onRetry={quoteQuery.refetch} />}
