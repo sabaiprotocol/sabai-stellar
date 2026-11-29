@@ -21,6 +21,10 @@
     "test": "tsx --test \"test/*.test.ts\""
   },
   "dependencies": {
+    "@sabai/bindings-asset-sale": "*",
+    "@sabai/bindings-exchange": "*",
+    "@sabai/bindings-rewards": "*",
+    "@sabai/bindings-share-token": "*",
     "@stellar/stellar-sdk": "^16.2.0",
     "dotenv": "^17.0.0"
   },

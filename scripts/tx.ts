@@ -463,18 +463,23 @@ export function hintFor(message: string): string {
  * Two ways to fail: the call goes through, or it fails for the wrong reason.
  * The second matters more than it looks - without the code check, a network
  * blip at the right moment reads as proof of a control that was never
- * exercised. `expect` narrows it further to one specific contract error.
+ * exercised.
+ *
+ * `expect` is the one contract error that proves the control, and it is not
+ * optional. "Some contract error" passes for a mistyped amount as readily as
+ * for the halt the drill is about; each control fails with a particular code,
+ * and a drill that does not say which one is asserting less than it prints.
  */
 export async function mustFail(
   label: string,
   run: () => Promise<unknown>,
-  expect?: number,
+  expect: number,
 ): Promise<void> {
   const message = errorMessage(await capture(label, run));
   const match = message.match(CONTRACT_ERROR);
   if (!match) throw new Error(`${label} failed, but not with a contract error: ${message}`);
-  if (expect !== undefined && Number(match[1]) !== expect) {
-    throw new Error(`${label} failed with #${match[1]}, expected #${expect}`);
+  if (Number(match[1]) !== expect) {
+    throw new Error(`${label} failed with #${match[1]}, expected #${expect}: ${message}`);
   }
   console.log(`  blocked as expected (#${match[1]}): ${label}`);
 }
@@ -513,22 +518,130 @@ export async function mustFailAtSignatureCheck(
  * where in the stack it happens. Both are accepted here and the one that
  * occurred is printed, so the drill cannot quietly start passing for a reason
  * nobody looked at.
+ *
+ * What is NOT accepted is "it was included and failed". A transaction fails
+ * on-chain for running out of budget, for an archived entry, for an
+ * under-estimated refundable fee - none of which says anything about who
+ * signed. So the on-chain case has to be a trap, and where the RPC returns
+ * diagnostic events it has to be a trap the host attributes to authorization.
  */
 export async function mustFailForLackOfAuthority(
   label: string,
   run: () => Promise<unknown>,
 ): Promise<void> {
   const failure = await capture(label, run);
-  const message = errorMessage(failure);
-  const reason = /Error\(Auth/.test(message)
-    ? 'refused during simulation (Error(Auth, …))'
-    : failure instanceof CallFailed && failure.stage === 'ledger'
-      ? 'included and failed on-chain, unauthorized'
-      : null;
+  const reason = failure instanceof CallFailed ? unauthorizedReason(failure) : null;
   if (!reason) {
-    throw new Error(`${label} failed, but not for want of authority: ${message}`);
+    throw new Error(`${label} failed, but not for want of authority: ${errorMessage(failure)}`);
   }
   console.log(`  ${reason}: ${label}`);
+}
+
+const AUTH_ERROR = /Error\(Auth, \w+\)/;
+
+/** Why a failure counts as "no authority", or `null` when it does not. */
+function unauthorizedReason(failure: CallFailed): string | null {
+  if (failure.stage === 'simulation') {
+    const error = failure.message.match(AUTH_ERROR)?.[0];
+    return error ? `refused during simulation, ${error}` : null;
+  }
+  if (failure.stage !== 'ledger') return null;
+  if (failure.detail.operationCode !== 'invokeHostFunctionTrapped') return null;
+  const errors = failure.detail.hostErrors ?? [];
+  const error = errors.find((e) => AUTH_ERROR.test(e));
+  if (error) return `included and failed on-chain, ${error}`;
+  // Diagnostic events are an RPC option. Without them the trap is all there
+  // is to go on, and the line printed says so rather than claiming more.
+  return errors.length === 0
+    ? 'included and trapped on-chain (this RPC returned no diagnostic events to say why)'
+    : null;
+}
+
+/**
+ * Run a section that changes the live deployment, and put it back afterwards
+ * whether the section finished or threw.
+ *
+ * The drills halt a public demo, open an admin handover and close the sale,
+ * and used to undo each of those a few lines further down in straight-line
+ * code. Anything throwing in between - one failed RPC request is enough -
+ * left the demo halted for whoever opened it next.
+ *
+ * `restore` has to be idempotent: it reads the state and acts only if the
+ * state is wrong, so it is safe to run after a section that already cleaned
+ * up, and safe to retry. It IS retried, with long pauses, because the likeliest
+ * reason for the section to have failed is the same network trouble the
+ * restore is about to meet. If it still cannot be done, that is said as loudly
+ * as a terminal allows, with the command that fixes it by hand.
+ */
+export async function withRestore<T>(
+  what: string,
+  byHand: string,
+  run: () => Promise<T>,
+  restore: () => Promise<void>,
+  pacing: Pacing = {},
+): Promise<T> {
+  let outcome: { ok: true; value: T } | { ok: false; error: unknown };
+  try {
+    outcome = { ok: true, value: await run() };
+  } catch (error) {
+    outcome = { ok: false, error };
+  }
+
+  try {
+    await withRetry(`restoring ${what}`, restore, {
+      attempts: 4,
+      baseDelayMs: 5000,
+      sleep: pacing.sleep,
+    });
+  } catch (restoreError) {
+    const bar = '!'.repeat(72);
+    console.error(
+      [
+        '',
+        bar,
+        `COULD NOT RESTORE ${what.toUpperCase()}`,
+        `  ${errorMessage(restoreError)}`,
+        'The live deployment is NOT in the state this drill found it in.',
+        `Fix it by hand: ${byHand}`,
+        ...(outcome.ok ? [] : [`The drill had already failed: ${errorMessage(outcome.error)}`]),
+        bar,
+      ].join('\n'),
+    );
+    throw new Error(`could not restore ${what} - fix it by hand: ${byHand}`, {
+      cause: restoreError,
+    });
+  }
+
+  if (!outcome.ok) {
+    console.error(`  restored after a failure: ${what}`);
+    throw outcome.error;
+  }
+  return outcome.value;
+}
+
+/** What it takes to sign as the admin: the multisig account and a quorum of its signers. */
+export interface AdminSigner {
+  adminPublic: string;
+  quorum: Keypair[];
+}
+
+/**
+ * An admin call: sourced by the multisig ACCOUNT, signed by a quorum of the
+ * keys that account lists. One definition, because three scripts each had
+ * their own and they had started to differ in what they returned.
+ */
+export function adminInvoker(
+  rpcServer: rpc.Server,
+  admin: AdminSigner,
+): (contractId: string, method: string, args?: xdr.ScVal[]) => Promise<Sent> {
+  return (contractId, method, args = []) =>
+    invoke(rpcServer, {
+      contractId,
+      method,
+      args,
+      source: admin.adminPublic,
+      signers: admin.quorum,
+    });
 }
 
 /** Run something that must throw, and hand back what it threw. */

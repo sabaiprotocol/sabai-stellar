@@ -10,8 +10,11 @@
  * The fee table it prints at the end is where the README's Stellar figures
  * come from, so this is the script to re-run when they need refreshing.
  */
+import type { Order } from '@sabai/bindings-exchange';
+import type { Position } from '@sabai/bindings-rewards';
 import { Address, Keypair, nativeToScVal, type rpc, type xdr } from '@stellar/stellar-sdk';
 import {
+  errorMessage,
   fundViaFriendbot,
   kycProviderKeypair,
   optionalKeypair,
@@ -129,7 +132,7 @@ async function main(): Promise<void> {
     d.contracts.rewards,
     'position',
     buyerScVal,
-  )) as { balance: bigint };
+  )) as Position;
   console.log(`  earning on ${settledByPurchase.balance} shares, settled by the purchase itself`);
   if (settledByPurchase.balance <= 0n) {
     throw new Error(
@@ -180,11 +183,7 @@ async function main(): Promise<void> {
     nativeToScVal(SHARES_TO_LIST, { type: 'i128' }),
     nativeToScVal(LIST_RATE_STROOPS, { type: 'i128' }),
   );
-  const book = (await view(server, buyer.publicKey(), d.contracts.exchange, 'orders')) as {
-    id: bigint;
-    seller: string;
-    remaining: bigint;
-  }[];
+  const book = (await view(server, buyer.publicKey(), d.contracts.exchange, 'orders')) as Order[];
   // By seller, not by size. This runs against a shared public deployment where
   // somebody else's order of the same size may well sit earlier in the book.
   const order = book.find((o) => o.seller === buyer.publicKey());
@@ -237,7 +236,7 @@ async function main(): Promise<void> {
     d.contracts.exchange,
     'order',
     nativeToScVal(order.id, { type: 'u64' }),
-  )) as { remaining: bigint } | null;
+  )) as Order | null;
 
   console.log('\n8/9 Seller cancels the remainder (close_order)...');
   await invoke(
@@ -269,7 +268,14 @@ async function main(): Promise<void> {
     buyer.publicKey(),
     d.contracts.exchange,
     'orders',
-  )) as unknown[];
+  )) as Order[];
+  const closed = await view(
+    server,
+    buyer.publicKey(),
+    d.contracts.exchange,
+    'order',
+    nativeToScVal(order.id, { type: 'u64' }),
+  );
   const remaining = (await view(
     server,
     buyer.publicKey(),
@@ -296,10 +302,19 @@ async function main(): Promise<void> {
   // buy 3, sell 1 back, list 2 into escrow, 1 of those fills P2P, cancel
   // returns the last one.
   const expected = SHARES_TO_BUY - SHARES_TO_SELL - SHARES_TO_LIST + (SHARES_TO_LIST - 1n);
+  // By seller again, for the same reason as when the order was found: the
+  // book is shared, and other people's orders in it are not this test's
+  // business. What has to be true is that none of them is ours.
+  const leftOpen = bookAfter.filter((o) => o.seller === buyer.publicKey());
+  const expectedAfterFill = SHARES_TO_LIST - 1n;
   console.log(`  seller ${d.asset.symbol} balance: ${shares} (expected ${expected})`);
   console.log(`  P2P buyer ${d.asset.symbol} balance: ${shares2} (expected 1)`);
-  console.log(`  open orders left by this test: ${bookAfter.length ? 'checked below' : 'none'}`);
-  console.log(`  after partial fill remaining was: ${afterSwap ? afterSwap.remaining : 'n/a'}`);
+  console.log(
+    `  open orders left by this test: ${leftOpen.length} (expected 0, of ${bookAfter.length} in the book)`,
+  );
+  console.log(
+    `  after the partial fill the order held: ${afterSwap ? afterSwap.remaining : 'nothing'} (expected ${expectedAfterFill})`,
+  );
   console.log(`  shares still in the sale contract: ${remaining}`);
   console.log(`  buyer claimed rewards: ${Number(claimed) / 1e7} XLM`);
   console.log(
@@ -307,6 +322,21 @@ async function main(): Promise<void> {
   );
   if (shares !== expected) throw new Error(`expected seller balance ${expected}, got ${shares}`);
   if (shares2 !== 1n) throw new Error(`expected P2P buyer balance 1, got ${shares2}`);
+  if (afterSwap?.remaining !== expectedAfterFill) {
+    throw new Error(
+      `expected ${expectedAfterFill} shares left in the order after the partial fill, ` +
+        `got ${afterSwap ? afterSwap.remaining : 'no order'}`,
+    );
+  }
+  if (leftOpen.length > 0) {
+    throw new Error(
+      `close_order left ${leftOpen.length} of this wallet's orders open: ` +
+        leftOpen.map((o) => `#${o.id}`).join(', '),
+    );
+  }
+  if (closed !== null) {
+    throw new Error(`order #${order.id} still reads back from the exchange after close_order`);
+  }
   if (pool < outstanding) {
     throw new Error(`rewards contract is short: pool ${pool} < outstanding ${outstanding}`);
   }
@@ -319,6 +349,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((e) => {
-  console.error(e);
+  console.error(errorMessage(e));
   process.exit(1);
 });

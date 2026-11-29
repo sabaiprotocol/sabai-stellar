@@ -6,26 +6,37 @@
  * facts about the ledger and not sentences in a README.
  *
  *   1. one admin signature is refused by the network, two are accepted
- *   2. the operator can halt the deployment and cannot lift the halt
- *   3. the operator cannot issue, confiscate, reprice or withdraw
- *   4. a stranger holds neither role
- *   5. the admin role can only move to an address that signs for it
+ *   2. the admin role can only move to an address that signs for it
+ *   3. the operator can halt the deployment and cannot lift the halt
+ *   4. the operator cannot issue, confiscate, reprice or withdraw
+ *   5. a stranger holds neither role
  *   6. the code can be replaced, and the state survives it
  *
- * Needs ADMIN_SIGNER_1..3_SECRET, OPERATOR_SECRET and DEPLOYER_SECRET.
+ * Needs ADMIN_SIGNER_1..3_SECRET, OPERATOR_SECRET and DEPLOYER_PUBLIC.
  *
  * It leaves the deployment as it found it - the halt is lifted, the sale is
- * reopened, the handover is cancelled and the upgrade re-points the contract
- * at the wasm hash it was already running. It does HALT the deployment for a
- * few ledgers, so do not run it while somebody is walking through the app.
+ * back in the state it was in, the handover is cancelled and the upgrade
+ * re-points the contract at the wasm hash it was already running. It does HALT
+ * the deployment for a few ledgers, so do not run it while somebody is walking
+ * through the app.
+ *
+ * "As it found it" is enforced rather than hoped for. Every section that
+ * changes live state runs inside `withRestore`, so the halt, the pending
+ * handover and the sale switch are put back even when the section throws
+ * half-way, and a restore that cannot be done is reported with the command to
+ * run by hand. For the same reason the drill refuses to start on a deployment
+ * that is already halted or already has a handover pending: its clean-up would
+ * undo somebody else's decision.
  */
 import { Address, Keypair, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
+import { ERR } from './errors.ts';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   accountLink,
   adminQuorum,
   adminSingleSigner,
+  errorMessage,
   fundViaFriendbot,
   loadEnv,
   operatorKeypair,
@@ -33,6 +44,7 @@ import {
   txLink,
 } from './lib.ts';
 import {
+  adminInvoker,
   FeeLog,
   invoke,
   mustFail,
@@ -40,6 +52,7 @@ import {
   mustFailForLackOfAuthority,
   server,
   view,
+  withRestore,
 } from './tx.ts';
 
 const fees = new FeeLog();
@@ -49,11 +62,12 @@ async function main(): Promise<void> {
   const d = readDeployment();
   const rpcServer = server();
   const operator = operatorKeypair(env);
-  const quorum = adminQuorum(env);
   const single = adminSingleSigner(env);
 
-  const asAdmin = (contractId: string, method: string, args: xdr.ScVal[] = []) =>
-    invoke(rpcServer, { contractId, method, args, source: env.adminPublic, signers: quorum });
+  const asAdmin = adminInvoker(rpcServer, {
+    adminPublic: env.adminPublic,
+    quorum: adminQuorum(env),
+  });
   const asOperator = (contractId: string, method: string, args: xdr.ScVal[] = []) =>
     invoke(rpcServer, { contractId, method, args, signers: [operator] });
   const read = (contractId: string, method: string, ...args: xdr.ScVal[]) =>
@@ -61,6 +75,16 @@ async function main(): Promise<void> {
 
   const adminScVal = Address.fromString(env.adminPublic).toScVal();
   const operatorScVal = Address.fromString(env.operatorPublic).toScVal();
+
+  /** Lift the halt if it is in force. Safe to call when it is not. */
+  const ensureResumed = async (): Promise<void> => {
+    if ((await read(d.contracts.registry, 'paused')) === false) return;
+    await asAdmin(d.contracts.registry, 'resume');
+    if ((await read(d.contracts.registry, 'paused')) !== false) {
+      throw new Error('the registry still reports paused after resume');
+    }
+    console.log('  the halt was still in force and has been lifted');
+  };
 
   console.log(`Admin account: ${accountLink(env.adminPublic)}`);
   console.log(`Operator:      ${env.operatorPublic}`);
@@ -70,75 +94,112 @@ async function main(): Promise<void> {
   if ((await read(d.contracts.registry, 'operator')) !== env.operatorPublic) {
     throw new Error('the registry does not name OPERATOR_PUBLIC as its operator');
   }
+  // Both are states this drill creates and then clears. Starting on top of a
+  // real one would end with the drill clearing it.
+  if ((await read(d.contracts.registry, 'paused')) !== false) {
+    throw new Error(
+      'the deployment is halted, and this drill ends by lifting the halt - it will not start ' +
+        'on one that is already in force',
+    );
+  }
+  if ((await read(d.contracts.registry, 'pending_admin')) !== null) {
+    throw new Error(
+      'an admin handover is already pending on the registry, and this drill ends by ' +
+        'cancelling one - accept or cancel it first',
+    );
+  }
 
-  // 1 ----------------------------------------------------------------------
-  console.log(`\n1/6 One signature out of ${ADMIN_SIGNER_COUNT} is not a quorum`);
+  // 1 and 2 ------------------------------------------------------------------
   const throwaway = Keypair.random().publicKey();
   const throwawayScVal = Address.fromString(throwaway).toScVal();
 
-  await mustFailAtSignatureCheck(`transfer_admin signed by 1 of ${ADMIN_SIGNER_COUNT}`, () =>
-    invoke(rpcServer, {
-      contractId: d.contracts.registry,
-      method: 'transfer_admin',
-      args: [throwawayScVal],
-      source: env.adminPublic,
-      signers: [single],
-    }),
-  );
-  // Nothing was recorded, so the refusal happened before the contract ran.
-  if ((await read(d.contracts.registry, 'pending_admin')) !== null) {
-    throw new Error('an under-signed transfer_admin still named a successor');
-  }
-  console.log('  and nothing was recorded: pending_admin is still empty');
+  await withRestore(
+    'the pending admin handover on the registry',
+    'npm run admin -- cancel-transfer',
+    async () => {
+      console.log(`\n1/6 One signature out of ${ADMIN_SIGNER_COUNT} is not a quorum`);
+      await mustFailAtSignatureCheck(`transfer_admin signed by 1 of ${ADMIN_SIGNER_COUNT}`, () =>
+        invoke(rpcServer, {
+          contractId: d.contracts.registry,
+          method: 'transfer_admin',
+          args: [throwawayScVal],
+          source: env.adminPublic,
+          signers: [single],
+        }),
+      );
+      // Nothing was recorded, so the refusal happened before the contract ran.
+      if ((await read(d.contracts.registry, 'pending_admin')) !== null) {
+        throw new Error('an under-signed transfer_admin still named a successor');
+      }
+      console.log('  and nothing was recorded: pending_admin is still empty');
 
-  fees.record(
-    `transfer_admin (${ADMIN_QUORUM}/${ADMIN_SIGNER_COUNT})`,
-    await asAdmin(d.contracts.registry, 'transfer_admin', [throwawayScVal]),
-  );
-  if ((await read(d.contracts.registry, 'pending_admin')) !== throwaway) {
-    throw new Error(`${ADMIN_QUORUM} signatures did not name the successor`);
-  }
-  console.log(`  the same call with ${ADMIN_QUORUM} signatures went through`);
+      fees.record(
+        `transfer_admin (${ADMIN_QUORUM}/${ADMIN_SIGNER_COUNT})`,
+        await asAdmin(d.contracts.registry, 'transfer_admin', [throwawayScVal]),
+      );
+      if ((await read(d.contracts.registry, 'pending_admin')) !== throwaway) {
+        throw new Error(`${ADMIN_QUORUM} signatures did not name the successor`);
+      }
+      console.log(`  the same call with ${ADMIN_QUORUM} signatures went through`);
 
-  // 5 (here, because the handover is already open) --------------------------
-  console.log('\n2/6 A named successor is not the admin until it accepts');
-  if ((await read(d.contracts.registry, 'admin')) !== env.adminPublic) {
-    throw new Error('transfer_admin changed the admin before it was accepted');
-  }
-  console.log('  admin is unchanged while the handover is pending');
-  fees.record(
-    'cancel_transfer_admin',
-    await asAdmin(d.contracts.registry, 'cancel_transfer_admin'),
+      console.log('\n2/6 A named successor is not the admin until it accepts');
+      if ((await read(d.contracts.registry, 'admin')) !== env.adminPublic) {
+        throw new Error('transfer_admin changed the admin before it was accepted');
+      }
+      console.log('  admin is unchanged while the handover is pending');
+      fees.record(
+        'cancel_transfer_admin',
+        await asAdmin(d.contracts.registry, 'cancel_transfer_admin'),
+      );
+      if ((await read(d.contracts.registry, 'pending_admin')) !== null) {
+        throw new Error('the handover was not cancelled');
+      }
+      console.log('  and it was called off again, so nothing is pending');
+    },
+    async () => {
+      if ((await read(d.contracts.registry, 'pending_admin')) === null) return;
+      await asAdmin(d.contracts.registry, 'cancel_transfer_admin');
+      if ((await read(d.contracts.registry, 'pending_admin')) !== null) {
+        throw new Error('the registry still names a pending admin after the cancellation');
+      }
+      console.log('  a handover was still pending and has been cancelled');
+    },
   );
-  if ((await read(d.contracts.registry, 'pending_admin')) !== null) {
-    throw new Error('the handover was not cancelled');
-  }
-  console.log('  and it was called off again, so nothing is pending');
-
-  // 2 ----------------------------------------------------------------------
-  console.log('\n3/6 The operator can stop the asset and cannot start it again');
-  fees.record('pause (operator)', await asOperator(d.contracts.registry, 'pause', [operatorScVal]));
-  if ((await read(d.contracts.registry, 'paused')) !== true) {
-    throw new Error('the operator could not halt the deployment');
-  }
-  console.log('  halted with one hot signature');
-
-  await mustFailForLackOfAuthority('the operator lifting the halt', () =>
-    asOperator(d.contracts.registry, 'resume'),
-  );
-  if ((await read(d.contracts.registry, 'paused')) !== true) {
-    throw new Error('the deployment un-paused itself');
-  }
-  fees.record(
-    `resume (${ADMIN_QUORUM}/${ADMIN_SIGNER_COUNT})`,
-    await asAdmin(d.contracts.registry, 'resume'),
-  );
-  if ((await read(d.contracts.registry, 'paused')) !== false) {
-    throw new Error('the admin could not lift the halt');
-  }
-  console.log(`  lifted only by ${ADMIN_QUORUM} of ${ADMIN_SIGNER_COUNT} cold signatures`);
 
   // 3 ----------------------------------------------------------------------
+  console.log('\n3/6 The operator can stop the asset and cannot start it again');
+  await withRestore(
+    'the deployment-wide halt',
+    'npm run admin -- resume',
+    async () => {
+      fees.record(
+        'pause (operator)',
+        await asOperator(d.contracts.registry, 'pause', [operatorScVal]),
+      );
+      if ((await read(d.contracts.registry, 'paused')) !== true) {
+        throw new Error('the operator could not halt the deployment');
+      }
+      console.log('  halted with one hot signature');
+
+      await mustFailForLackOfAuthority('the operator lifting the halt', () =>
+        asOperator(d.contracts.registry, 'resume'),
+      );
+      if ((await read(d.contracts.registry, 'paused')) !== true) {
+        throw new Error('the deployment un-paused itself');
+      }
+      fees.record(
+        `resume (${ADMIN_QUORUM}/${ADMIN_SIGNER_COUNT})`,
+        await asAdmin(d.contracts.registry, 'resume'),
+      );
+      if ((await read(d.contracts.registry, 'paused')) !== false) {
+        throw new Error('the admin could not lift the halt');
+      }
+      console.log(`  lifted only by ${ADMIN_QUORUM} of ${ADMIN_SIGNER_COUNT} cold signatures`);
+    },
+    ensureResumed,
+  );
+
+  // 4 ----------------------------------------------------------------------
   console.log('\n4/6 What the hot key cannot reach');
   // Each call below is one the ADMIN could make right now and that changes
   // nothing when it lands: the same price, the same operator, one stroop back
@@ -181,35 +242,63 @@ async function main(): Promise<void> {
         Address.fromString(d.accounts.treasury).toScVal(),
         nativeToScVal(1n, { type: 'i128' }),
       ]),
-    209,
+    ERR.token.AlreadyIssued,
   );
 
-  // What it CAN reach, so the role is not merely a name.
-  fees.record(
-    'set_available (operator)',
-    await asOperator(d.contracts.assetSale, 'set_available', [operatorScVal, nativeToScVal(false)]),
-  );
-  if ((await read(d.contracts.assetSale, 'available')) !== false) {
-    throw new Error('the operator could not close the sale');
+  // What it CAN reach, so the role is not merely a name. The switch is flipped
+  // away from wherever it stands and back, so a sale that was closed when the
+  // drill started is closed again when it ends.
+  const wasAvailable = await read(d.contracts.assetSale, 'available');
+  if (typeof wasAvailable !== 'boolean') {
+    throw new Error('asset-sale.available() did not return a boolean');
   }
-  await asOperator(d.contracts.assetSale, 'set_available', [operatorScVal, nativeToScVal(true)]);
-  console.log('  it can still open and close the sale, which is the whole job');
+  const setAvailable = (available: boolean) =>
+    asOperator(d.contracts.assetSale, 'set_available', [operatorScVal, nativeToScVal(available)]);
+  await withRestore(
+    `the sale switch (it was ${wasAvailable ? 'open' : 'closed'})`,
+    `the operator calling asset-sale.set_available(${wasAvailable}) from /admin`,
+    async () => {
+      fees.record('set_available (operator)', await setAvailable(!wasAvailable));
+      if ((await read(d.contracts.assetSale, 'available')) !== !wasAvailable) {
+        throw new Error('the operator could not switch the sale');
+      }
+      await setAvailable(wasAvailable);
+      console.log('  it can still open and close the sale, which is the whole job');
+    },
+    async () => {
+      if ((await read(d.contracts.assetSale, 'available')) === wasAvailable) return;
+      await setAvailable(wasAvailable);
+      if ((await read(d.contracts.assetSale, 'available')) !== wasAvailable) {
+        throw new Error('the sale switch did not go back');
+      }
+      console.log('  the sale switch was left flipped and has been put back');
+    },
+  );
 
-  // 4 ----------------------------------------------------------------------
+  // 5 ----------------------------------------------------------------------
   console.log('\n5/6 A stranger holds neither role');
   const stranger = Keypair.random();
   const fb = await fundViaFriendbot(stranger.publicKey());
   if (!fb.ok) throw new Error(`friendbot failed: ${fb.status}`);
-  await mustFail(
-    'a stranger halting the deployment',
+  // Guarded like the halt in section 3, because the failure this section
+  // exists to catch IS a halt: if a stranger could pause, the demo would be
+  // left paused by the very run that discovered it.
+  await withRestore(
+    'the deployment-wide halt',
+    'npm run admin -- resume',
     () =>
-      invoke(rpcServer, {
-        contractId: d.contracts.registry,
-        method: 'pause',
-        args: [Address.fromString(stranger.publicKey()).toScVal()],
-        signers: [stranger],
-      }),
-    901,
+      mustFail(
+        'a stranger halting the deployment',
+        () =>
+          invoke(rpcServer, {
+            contractId: d.contracts.registry,
+            method: 'pause',
+            args: [Address.fromString(stranger.publicKey()).toScVal()],
+            signers: [stranger],
+          }),
+        ERR.access.NotAuthorized,
+      ),
+    ensureResumed,
   );
 
   // 6 ----------------------------------------------------------------------
@@ -220,7 +309,7 @@ async function main(): Promise<void> {
   // `update_current_contract_wasm`, one does not, and the storage is untouched
   // either way.
   const wasmHash = nativeToScVal(Buffer.from(d.wasmHashes.registry, 'hex'));
-  const before = {
+  const snapshot = async () => ({
     admin: await read(d.contracts.registry, 'admin'),
     operator: await read(d.contracts.registry, 'operator'),
     provider: await read(d.contracts.registry, 'kyc_provider'),
@@ -229,7 +318,8 @@ async function main(): Promise<void> {
       'participant',
       Address.fromString(d.contracts.assetSale).toScVal(),
     ),
-  };
+  });
+  const before = await snapshot();
 
   await mustFailAtSignatureCheck(`upgrade signed by 1 of ${ADMIN_SIGNER_COUNT}`, () =>
     invoke(rpcServer, {
@@ -246,16 +336,7 @@ async function main(): Promise<void> {
   );
   console.log(`  ${txLink(upgraded.hash)}`);
 
-  const after = {
-    admin: await read(d.contracts.registry, 'admin'),
-    operator: await read(d.contracts.registry, 'operator'),
-    provider: await read(d.contracts.registry, 'kyc_provider'),
-    saleAdmitted: await read(
-      d.contracts.registry,
-      'participant',
-      Address.fromString(d.contracts.assetSale).toScVal(),
-    ),
-  };
+  const after = await snapshot();
   for (const key of Object.keys(before) as (keyof typeof before)[]) {
     if (before[key] !== after[key]) {
       throw new Error(`the upgrade lost state: ${key} was ${before[key]}, is now ${after[key]}`);
@@ -274,6 +355,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
+  console.error(errorMessage(e));
   process.exit(1);
 });
