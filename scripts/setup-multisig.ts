@@ -37,6 +37,7 @@ import {
   loadDotenv,
   network,
   publicKeyFrom,
+  runScript,
   txLink,
   upsertEnvText,
   writeFileAtomic,
@@ -242,10 +243,12 @@ function report(account: Horizon.AccountResponse): void {
 }
 
 if (process.argv[1]?.endsWith('setup-multisig.ts')) {
-  runSetupMultisig().catch((e) => {
-    const message = e instanceof Error ? e.message : String(e);
-    const detail = (e as { response?: { data?: { extras?: unknown } } })?.response?.data?.extras;
-    console.error(detail ? `${message}\n${JSON.stringify(detail, null, 2)}` : message);
-    process.exit(1);
+  // Horizon puts the reason a submission was refused - the result codes - in
+  // the response body rather than the message, so those are printed too. Only
+  // the codes: the rest of that body is the signed envelope, base64.
+  runScript(runSetupMultisig, (e) => {
+    const extras = (e as { response?: { data?: { extras?: { result_codes?: unknown } } } })
+      ?.response?.data?.extras;
+    if (extras?.result_codes) console.error(JSON.stringify(extras.result_codes, null, 2));
   });
 }

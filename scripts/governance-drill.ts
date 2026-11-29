@@ -34,13 +34,13 @@ import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   accountLink,
-  adminQuorum,
+  adminSigner,
   adminSingleSigner,
-  errorMessage,
   fundViaFriendbot,
   loadEnv,
   operatorKeypair,
   readDeployment,
+  runScript,
   txLink,
 } from './lib.ts';
 import {
@@ -64,10 +64,7 @@ async function main(): Promise<void> {
   const operator = operatorKeypair(env);
   const single = adminSingleSigner(env);
 
-  const asAdmin = adminInvoker(rpcServer, {
-    adminPublic: env.adminPublic,
-    quorum: adminQuorum(env),
-  });
+  const asAdmin = adminInvoker(rpcServer, adminSigner(env));
   const asOperator = (contractId: string, method: string, args: xdr.ScVal[] = []) =>
     invoke(rpcServer, { contractId, method, args, signers: [operator] });
   const read = (contractId: string, method: string, ...args: xdr.ScVal[]) =>
@@ -354,7 +351,4 @@ async function main(): Promise<void> {
   fees.print();
 }
 
-main().catch((e) => {
-  console.error(errorMessage(e));
-  process.exit(1);
-});
+runScript(main);

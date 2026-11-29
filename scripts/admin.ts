@@ -26,28 +26,21 @@ import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   ASSET_TERMS,
+  CONTRACTS,
+  formatXlm,
   loadAdmin,
+  parseXlm,
   readDeployment,
+  runScript,
   sha256Bundle,
   termsScVal,
   txLink,
 } from './lib.ts';
-import { adminInvoker, server, view, xlm } from './tx.ts';
+import { adminInvoker, server, view } from './tx.ts';
 
-const STROOPS_IN_XLM = 10_000_000n;
-
-function xlmArg(name: string, raw: string | undefined): bigint {
-  if (!raw || !/^\d+(\.\d{1,7})?$/.test(raw)) {
-    throw new Error(`${name} needs a positive amount in XLM, got "${raw ?? ''}"`);
-  }
-  const [whole, frac = ''] = raw.split('.');
-  const stroops = BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
-  if (stroops <= 0n) throw new Error(`${name} needs a positive amount`);
-  return stroops;
-}
-
+/** An account address from the command line, checksum included. */
 function addressArg(name: string, raw: string | undefined): string {
-  if (!raw || !/^G[A-Z2-7]{55}$/.test(raw)) {
+  if (!raw || !StrKey.isValidEd25519PublicKey(raw)) {
     throw new Error(`${name} needs a G… address, got "${raw ?? ''}"`);
   }
   return raw;
@@ -74,13 +67,7 @@ async function main(): Promise<void> {
   // and not one. Doing four of them and stopping would leave the deployment
   // with two different admins, which is why these commands fan out here rather
   // than leaving it to whoever remembers.
-  const everywhere = [
-    d.contracts.registry,
-    d.contracts.shareToken,
-    d.contracts.assetSale,
-    d.contracts.exchange,
-    d.contracts.rewards,
-  ];
+  const everywhere = CONTRACTS.map(({ key }) => d.contracts[key]);
 
   // `args` is a function, not a value. As a plain object literal every entry's
   // arguments would be evaluated when the table is built, so `resume` - which
@@ -95,14 +82,14 @@ async function main(): Promise<void> {
     'set-price': {
       on: [d.contracts.assetSale],
       method: 'set_price',
-      args: () => [nativeToScVal(xlmArg('set-price', argument), { type: 'i128' })],
+      args: () => [nativeToScVal(parseXlm('set-price', argument), { type: 'i128' })],
     },
     'withdraw-buyback': {
       on: [d.contracts.assetSale],
       method: 'withdraw_buyback',
       args: () => [
         Address.fromString(admin.adminPublic).toScVal(),
-        nativeToScVal(xlmArg('withdraw-buyback', argument), { type: 'i128' }),
+        nativeToScVal(parseXlm('withdraw-buyback', argument), { type: 'i128' }),
       ],
     },
     'set-operator': {
@@ -145,8 +132,7 @@ async function main(): Promise<void> {
 
   const call = command ? plan[command] : undefined;
   if (!call) {
-    console.error(`Usage: npm run admin -- <${Object.keys(plan).join('|')}> [argument]`);
-    process.exit(1);
+    throw new Error(`Usage: npm run admin -- <${Object.keys(plan).join('|')}> [argument]`);
   }
   const args = call.args();
 
@@ -180,7 +166,7 @@ async function main(): Promise<void> {
   const asAdmin = adminInvoker(rpcServer, admin);
   for (const contractId of call.on) {
     const sent = await asAdmin(contractId, call.method, args);
-    console.log(`  ${contractId}  ${txLink(sent.hash)} (${xlm(sent.feeCharged)} XLM)`);
+    console.log(`  ${contractId}  ${txLink(sent.hash)} (${formatXlm(sent.feeCharged)} XLM)`);
   }
   if (call.method === 'transfer_admin') {
     console.log('\nNamed, not in force. The successor has to call accept_admin itself.');
@@ -193,7 +179,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+runScript(main);

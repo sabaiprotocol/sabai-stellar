@@ -31,6 +31,7 @@ import {
 import {
   type AdminSigner,
   errorMessage,
+  formatXlm,
   network,
   REQUEST_TIMEOUT_MS,
   sleep as realSleep,
@@ -67,10 +68,6 @@ export function server(): rpc.Server {
     allowHttp: rpcUrl.startsWith('http://'),
     timeout: REQUEST_TIMEOUT_MS,
   });
-}
-
-export function xlm(stroops: bigint): string {
-  return (Number(stroops) / 1e7).toFixed(7);
 }
 
 /** Where a call stopped. */
@@ -449,12 +446,14 @@ export class FeeLog {
       total += r.stroops;
       console.log(
         r.op.padEnd(22) +
-          xlm(r.stroops).padStart(12) +
+          formatXlm(r.stroops).padStart(12) +
           r.stroops.toString().padStart(10) +
           (withHashes ? `  ${r.hash}` : ''),
       );
     }
-    console.log(`${'TOTAL'.padEnd(22)}${xlm(total).padStart(12)}${total.toString().padStart(10)}`);
+    console.log(
+      `${'TOTAL'.padEnd(22)}${formatXlm(total).padStart(12)}${total.toString().padStart(10)}`,
+    );
   }
 }
 

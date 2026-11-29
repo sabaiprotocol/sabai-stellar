@@ -22,7 +22,7 @@
  * dApp keeps pointing at addresses the reset removed.
  */
 import { runDeploy } from './deploy.ts';
-import { fundViaFriendbot, loadEnv } from './lib.ts';
+import { fundViaFriendbot, loadEnv, runScript } from './lib.ts';
 import { runSetupMultisig } from './setup-multisig.ts';
 
 async function main(): Promise<void> {
@@ -47,7 +47,4 @@ async function main(): Promise<void> {
   await runDeploy();
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+runScript(main);

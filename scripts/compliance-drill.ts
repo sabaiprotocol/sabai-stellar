@@ -33,17 +33,18 @@
 import { Address, Keypair, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import { ERR } from './errors.ts';
 import {
-  adminQuorum,
-  errorMessage,
+  adminSigner,
+  formatXlm,
   fundViaFriendbot,
   kycProviderKeypair,
   loadEnv,
   operatorKeypair,
   readDeployment,
+  runScript,
   treasuryKeypair,
   txLink,
 } from './lib.ts';
-import { adminInvoker, FeeLog, invoke, mustFail, server, view, withRestore, xlm } from './tx.ts';
+import { adminInvoker, FeeLog, invoke, mustFail, server, view, withRestore } from './tx.ts';
 
 const SHARES = 2n;
 /** Reward round used to show accrual continuing under a suspension. */
@@ -62,7 +63,7 @@ async function main(): Promise<void> {
     throw new Error('KYC_PROVIDER_SECRET is required: a suspension is a provider call');
   }
   const operator = operatorKeypair(env);
-  const admin = adminInvoker(rpcServer, { adminPublic: env.adminPublic, quorum: adminQuorum(env) });
+  const admin = adminInvoker(rpcServer, adminSigner(env));
 
   /** One ordinary key signing for itself. */
   const as = async (signer: Keypair, contractId: string, method: string, ...args: xdr.ScVal[]) =>
@@ -188,7 +189,7 @@ async function main(): Promise<void> {
         'claimable',
         holderScVal,
       )) as bigint;
-      console.log(`  accrued while suspended: ${xlm(accruedWhileFrozen)} XLM`);
+      console.log(`  accrued while suspended: ${formatXlm(accruedWhileFrozen)} XLM`);
       if (accruedWhileFrozen <= 0n) throw new Error('a suspended holder stopped accruing rent');
       await mustFail(
         'a suspended holder claiming it',
@@ -200,7 +201,7 @@ async function main(): Promise<void> {
       await as(holder, d.contracts.rewards, 'claim', holderScVal);
       const claimed = (await read(d.contracts.rewards, 'claimed', holderScVal)) as bigint;
       console.log(
-        `  released: claimed ${xlm(claimed)} XLM, including everything earned while blocked`,
+        `  released: claimed ${formatXlm(claimed)} XLM, including everything earned while blocked`,
       );
       if (claimed < accruedWhileFrozen) throw new Error('rent earned under suspension was lost');
     },
@@ -272,7 +273,4 @@ async function main(): Promise<void> {
   fees.print();
 }
 
-main().catch((e) => {
-  console.error(errorMessage(e));
-  process.exit(1);
-});
+runScript(main);

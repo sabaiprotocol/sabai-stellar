@@ -1,7 +1,7 @@
 ﻿import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, Networks, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 import dotenv from 'dotenv';
@@ -141,6 +141,23 @@ export function errorMessage(e: unknown): string {
   return String(e);
 }
 
+/**
+ * Run a script's `main`. On failure, print what went wrong and exit with 1.
+ *
+ * The message only, the same way in every script: a stack trace tells the
+ * person running a deploy nothing they can act on, and an object printed whole
+ * can carry a transaction envelope or a CLI command line. Seeds are masked once
+ * more on the way out, whatever produced the text. `afterFailure` prints
+ * anything a script has to add, such as what was already done.
+ */
+export function runScript(main: () => Promise<void>, afterFailure?: (e: unknown) => void): void {
+  main().catch((e: unknown) => {
+    console.error(maskSeeds(errorMessage(e)));
+    afterFailure?.(e);
+    process.exit(1);
+  });
+}
+
 export interface RetryOptions {
   /** Total tries, the first included. */
   attempts?: number;
@@ -201,6 +218,55 @@ export async function withTimeout<T>(label: string, promise: Promise<T>, ms: num
 
 /** How long one HTTP request to friendbot or an RPC endpoint may take. */
 export const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Stroops in one XLM: the native asset has seven decimal places. */
+export const STROOPS_PER_XLM = 10_000_000n;
+
+/**
+ * The most stroops any amount on the network can be: balances are signed
+ * 64-bit integers. Anything larger typed on a command line is a typo.
+ */
+const MAX_STROOPS = 2n ** 63n - 1n;
+
+/** A stroop amount as XLM, exactly and with all seven decimals: `1234500000n` -> `123.4500000`. */
+export function formatXlm(stroops: bigint): string {
+  const sign = stroops < 0n ? '-' : '';
+  const magnitude = stroops < 0n ? -stroops : stroops;
+  const fraction = (magnitude % STROOPS_PER_XLM).toString().padStart(7, '0');
+  return `${sign}${magnitude / STROOPS_PER_XLM}.${fraction}`;
+}
+
+/**
+ * An amount of XLM typed on the command line, in stroops.
+ *
+ * Checked before anything is converted: `BigInt('12,5')` throws a SyntaxError
+ * that names neither the argument nor what it should have looked like, and
+ * `Number` would round. Only plain decimals with at most seven places, above
+ * zero, are accepted.
+ */
+export function parseXlm(what: string, raw: string | undefined): bigint {
+  const text = raw?.trim() ?? '';
+  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(text);
+  if (!match) {
+    throw new Error(`${what} needs an amount in XLM, such as 25 or 0.5, got "${text}"`);
+  }
+  const [, whole = '0', fraction = ''] = match;
+  const stroops = BigInt(whole) * STROOPS_PER_XLM + BigInt(fraction.padEnd(7, '0'));
+  if (stroops <= 0n) throw new Error(`${what} needs an amount above zero, got "${text}"`);
+  if (stroops > MAX_STROOPS) throw new Error(`${what} is more XLM than can exist, got "${text}"`);
+  return stroops;
+}
+
+/** A whole number from the command line, checked against an inclusive range. */
+export function parseCount(what: string, raw: string, min: bigint, max: bigint): bigint {
+  const text = raw.trim();
+  if (!/^\d+$/.test(text)) throw new Error(`${what} needs a whole number, got "${text}"`);
+  const count = BigInt(text);
+  if (count < min || count > max) {
+    throw new Error(`${what} has to be between ${min} and ${max}, got ${count}`);
+  }
+  return count;
+}
 // Demo asset (fictional - see README compliance disclaimer)
 export const ASSET_NAME = 'Sabai Lagoon Residence No. 1';
 export const ASSET_SYMBOL = 'SLR1';
@@ -749,13 +815,25 @@ export function buildContracts(): void {
   stellar(['contract', 'build'], { quiet: true, cwd: CONTRACTS_DIR });
 }
 
+/** Where the build puts a contract's artifact. */
+export function wasmPath(file: string): string {
+  return join(WASM_DIR, file);
+}
+
+/** The artifacts of a deployment that are not on disk, as repository-relative paths. */
+export function missingArtifacts(): string[] {
+  return CONTRACTS.filter(({ wasm }) => !existsSync(wasmPath(wasm))).map(({ wasm }) =>
+    relative(ROOT, wasmPath(wasm)).replaceAll('\\', '/'),
+  );
+}
+
 /**
  * sha256 of a built artifact - the same value the network stores as the
  * contract's wasm hash, so it can be compared against an explorer without
  * running anything locally.
  */
 export function wasmHash(file: string): string {
-  return sha256(join(WASM_DIR, file));
+  return sha256(wasmPath(file));
 }
 
 /**
@@ -846,7 +924,20 @@ export const CONTRACTS = [
   },
 ] as const;
 
-export type ContractKey = (typeof CONTRACTS)[number]['key'];
+export type Contract = (typeof CONTRACTS)[number];
+export type ContractKey = Contract['key'];
+
+/** The table entry for a contract key. */
+export function contractFor(key: ContractKey): Contract {
+  const contract = CONTRACTS.find((c) => c.key === key);
+  if (!contract) throw new Error(`unknown contract ${key}`);
+  return contract;
+}
+
+/** The npm name of a contract's generated bindings, under packages/bindings/<dir>. */
+export function bindingsPackage(contract: Contract): string {
+  return `@sabai/bindings-${contract.bindings}`;
+}
 
 export interface Deployment {
   network: string;

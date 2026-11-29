@@ -29,27 +29,27 @@
  * the admin signers, the treasury or the deployer on its disk to do it.
  */
 import { Address, nativeToScVal } from '@stellar/stellar-sdk';
-import { loadRoleKeypair, REWARD_ROUND_STROOPS, readDeployment, txLink } from './lib.ts';
-import { invoke, server, xlm } from './tx.ts';
-
-const STROOPS_IN_XLM = 10_000_000n;
-
-function amountFromArgv(): bigint {
-  const arg = process.argv[2];
-  if (!arg) return REWARD_ROUND_STROOPS;
-  if (!/^\d+(\.\d{1,7})?$/.test(arg)) {
-    throw new Error(`Expected an amount in XLM, got "${arg}"`);
-  }
-  const [whole, frac = ''] = arg.split('.');
-  return BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
-}
+import {
+  formatXlm,
+  loadRoleKeypair,
+  parseXlm,
+  REWARD_ROUND_STROOPS,
+  readDeployment,
+  runScript,
+  txLink,
+} from './lib.ts';
+import { invoke, server } from './tx.ts';
 
 async function main(): Promise<void> {
-  const amount = amountFromArgv();
+  const [raw, ...extra] = process.argv.slice(2);
+  if (extra.length > 0) {
+    throw new Error(`Unexpected ${extra.join(' ')}. Usage: npm run deposit-round [-- <XLM>]`);
+  }
+  const amount = raw === undefined ? REWARD_ROUND_STROOPS : parseXlm('deposit-round', raw);
   const operator = loadRoleKeypair('OPERATOR_SECRET', 'OPERATOR_PUBLIC');
   const d = readDeployment();
 
-  console.log(`Depositing ${xlm(amount)} XLM into ${d.contracts.rewards}`);
+  console.log(`Depositing ${formatXlm(amount)} XLM into ${d.contracts.rewards}`);
   console.log(`  signed by the operator: ${operator.publicKey()}`);
   const sent = await invoke(server(), {
     contractId: d.contracts.rewards,
@@ -60,11 +60,8 @@ async function main(): Promise<void> {
     ],
     signers: [operator],
   });
-  console.log(`  ${txLink(sent.hash)} (fee ${xlm(sent.feeCharged)} XLM)`);
+  console.log(`  ${txLink(sent.hash)} (fee ${formatXlm(sent.feeCharged)} XLM)`);
   console.log('Done. Holders settled before this ledger can claim their share.');
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+runScript(main);

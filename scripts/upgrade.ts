@@ -27,27 +27,28 @@
  * variant cannot shift an existing one.
  */
 
-import { join } from 'node:path';
 import { Keypair, nativeToScVal, type rpc } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
-  adminQuorum,
+  adminSigner,
   buildContracts,
   CONTRACTS,
   type ContractKey,
+  contractFor,
   type Deployment,
-  errorMessage,
+  formatXlm,
   loadEnv,
   readDeployment,
+  runScript,
   sourceCommit,
   stellar,
   txLink,
-  WASM_DIR,
   wasmHash,
+  wasmPath,
   writeDeployment,
 } from './lib.ts';
-import { adminInvoker, onChainWasmHash, server, xlm } from './tx.ts';
+import { adminInvoker, onChainWasmHash, server } from './tx.ts';
 
 /**
  * What `npm run upgrade -- <name>` accepts: a contract's crate name, its key
@@ -115,13 +116,9 @@ async function main(): Promise<void> {
   }
 
   const rpcServer = server();
-  const asAdmin = adminInvoker(rpcServer, {
-    adminPublic: env.adminPublic,
-    quorum: adminQuorum(env),
-  });
+  const asAdmin = adminInvoker(rpcServer, adminSigner(env));
   for (const key of targets) {
-    const contract = CONTRACTS.find((c) => c.key === key);
-    if (!contract) throw new Error(`unknown contract ${key}`);
+    const contract = contractFor(key);
     const contractId = d.contracts[key];
     const local = wasmHash(contract.wasm);
     const live = await liveHash(rpcServer, contractId);
@@ -145,7 +142,7 @@ async function main(): Promise<void> {
     // Uploading is idempotent and needs no quorum - it only stores code by its
     // own hash and grants it nothing. The deployer pays, as it does on deploy.
     console.log('  uploading the new wasm...');
-    const uploaded = stellar(['contract', 'upload', '--wasm', join(WASM_DIR, contract.wasm)], {
+    const uploaded = stellar(['contract', 'upload', '--wasm', wasmPath(contract.wasm)], {
       source: Keypair.fromSecret(env.deployerSecret),
     });
     if (uploaded !== local) {
@@ -154,7 +151,7 @@ async function main(): Promise<void> {
 
     const sent = await asAdmin(contractId, 'upgrade', [nativeToScVal(Buffer.from(local, 'hex'))]);
     console.log(
-      `  upgraded, ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}: ${txLink(sent.hash)} (${xlm(sent.feeCharged)} XLM)`,
+      `  upgraded, ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}: ${txLink(sent.hash)} (${formatXlm(sent.feeCharged)} XLM)`,
     );
 
     const after = await liveHash(rpcServer, contractId);
@@ -183,13 +180,11 @@ async function main(): Promise<void> {
   console.log('Next: npm run verify-wasm, and re-run the drills.');
 }
 
-main().catch((e) => {
-  console.error(errorMessage(e));
+runScript(main, () => {
   if (changed.length > 0) {
     console.error(
       `\nAlready upgraded and recorded: ${changed.join(', ')}. Run \`npm run upgrade\` again ` +
         'once the cause is fixed: it skips whatever is already running the built code.',
     );
   }
-  process.exit(1);
 });

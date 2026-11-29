@@ -31,18 +31,24 @@ import {
   contractLink,
   EXCHANGE_MAX_RATE_STROOPS,
   EXCHANGE_MIN_RATE_STROOPS,
+  formatXlm,
   fundViaFriendbot,
   kycProviderKeypair,
   loadEnv,
   operatorKeypair,
+  parseCount,
   ROOT,
   readDeployment,
+  runScript,
   SHARE_PRICE_STROOPS,
+  STROOPS_PER_XLM,
+  sleep,
+  TOTAL_SHARES,
   treasuryKeypair,
   txLink,
   writeFileAtomic,
 } from './lib.ts';
-import { FeeLog, invoke, server, view, xlm } from './tx.ts';
+import { FeeLog, invoke, server, view } from './tx.ts';
 
 /** Shares left unsold when no target is given. */
 const DEFAULT_REMAINING_TARGET = 320n;
@@ -74,16 +80,16 @@ const ORDER_BOOK: [bigint, bigint][] = [
   [10n, 132n],
 ];
 
-/** One round of rent, deposited by the operator once the holders exist. */
-const RENT_ROUND_STROOPS = 2_500_000_000n;
+/** One round of rent, deposited by the operator once the holders exist: 250 XLM. */
+const RENT_ROUND_STROOPS = 250n * STROOPS_PER_XLM;
 
 /**
- * Keep the buyback pool able to repurchase about fifty shares.
+ * Keep the buyback pool able to repurchase about fifty shares: 5 000 XLM.
  *
  * The exit path is the flow most likely to be tried twice by someone poking at
  * the demo, and the second attempt is the one that finds an empty pool.
  */
-const BUYBACK_FLOOR_STROOPS = 5_000_0000000n;
+const BUYBACK_FLOOR_STROOPS = 5_000n * STROOPS_PER_XLM;
 
 interface Holder {
   keypair: Keypair;
@@ -161,7 +167,7 @@ async function fundNewAccount(attempts = 4): Promise<Keypair> {
     if (i === attempts) {
       throw new Error(`friendbot refused ${keypair.publicKey()} ${attempts} times: ${res.status}`);
     }
-    await new Promise((r) => setTimeout(r, 2000 * i));
+    await sleep(2000 * i);
   }
   throw new Error('unreachable');
 }
@@ -174,7 +180,21 @@ async function remainingShares(
   return (await view(rpcServer, source, sale, 'remaining')) as bigint;
 }
 
+/** How many shares to leave unsold: the one optional argument. */
+function targetFromArgv(): bigint {
+  const [raw, ...extra] = process.argv.slice(2);
+  if (extra.length > 0) {
+    throw new Error(
+      `Unexpected ${extra.join(' ')}. Usage: npm run seed-demo [-- <shares to leave>]`,
+    );
+  }
+  return raw === undefined
+    ? DEFAULT_REMAINING_TARGET
+    : parseCount('seed-demo (shares to leave unsold)', raw, 0n, TOTAL_SHARES);
+}
+
 async function main(): Promise<void> {
+  const target = targetFromArgv();
   const env = loadEnv();
   const d = readDeployment();
   const rpcServer = server();
@@ -197,7 +217,6 @@ async function main(): Promise<void> {
     );
   }
 
-  const target = process.argv[2] ? BigInt(process.argv[2]) : DEFAULT_REMAINING_TARGET;
   const remaining = await remainingShares(rpcServer, source, d.contracts.assetSale);
   console.log(`Sale holds ${remaining} shares; target is to leave ${target}.`);
 
@@ -268,10 +287,12 @@ async function main(): Promise<void> {
     // One row in the fee table rather than fourteen identical ones; the rest
     // are summed and reported as a total below.
     if (i === 0) fees.record('buy', sent);
-    console.log(`  ${h.shares} shares for ${xlm(cost)} XLM (fee ${xlm(sent.feeCharged)})`);
+    console.log(
+      `  ${h.shares} shares for ${formatXlm(cost)} XLM (fee ${formatXlm(sent.feeCharged)})`,
+    );
   }
   if (holders.length > 0) {
-    console.log(`  ${holders.length} purchases cost ${xlm(buyFees)} XLM in fees altogether`);
+    console.log(`  ${holders.length} purchases cost ${formatXlm(buyFees)} XLM in fees altogether`);
   }
 
   // 4 ------------------------------------------------------------------ //
@@ -290,7 +311,7 @@ async function main(): Promise<void> {
   for (const [i, [amount, priceXlm]] of ORDER_BOOK.entries()) {
     const seller = sellers[i % sellers.length];
     if (!seller || seller.shares < amount) continue;
-    const rate = priceXlm * 10_000_000n;
+    const rate = priceXlm * STROOPS_PER_XLM;
     if (rate < EXCHANGE_MIN_RATE_STROOPS || rate > EXCHANGE_MAX_RATE_STROOPS) {
       throw new Error(`${priceXlm} XLM is outside the exchange's band`);
     }
@@ -316,7 +337,7 @@ async function main(): Promise<void> {
     const fresh = after.find((o) => !before.has(o.id.toString()));
     if (fresh) placed.push({ id: fresh.id, seller });
     console.log(
-      `  order #${fresh?.id ?? '?'}: ${amount} shares at ${priceXlm} XLM (fee ${xlm(sent.feeCharged)})`,
+      `  order #${fresh?.id ?? '?'}: ${amount} shares at ${priceXlm} XLM (fee ${formatXlm(sent.feeCharged)})`,
     );
   }
 
@@ -337,7 +358,7 @@ async function main(): Promise<void> {
       ],
       signers: [filler.keypair],
     });
-    console.log(`  order #${fillable.id} partially filled (fee ${xlm(sent.feeCharged)})`);
+    console.log(`  order #${fillable.id} partially filled (fee ${formatXlm(sent.feeCharged)})`);
   }
 
   // 5 ------------------------------------------------------------------ //
@@ -364,9 +385,11 @@ async function main(): Promise<void> {
         signers: [treasury],
       }),
     );
-    console.log(`  ${xlm(pooled)} -> ${xlm(BUYBACK_FLOOR_STROOPS)} XLM: ${txLink(sent.hash)}`);
+    console.log(
+      `  ${formatXlm(pooled)} -> ${formatXlm(BUYBACK_FLOOR_STROOPS)} XLM: ${txLink(sent.hash)}`,
+    );
   } else {
-    console.log(`  ${xlm(pooled)} XLM already there, nothing to top up`);
+    console.log(`  ${formatXlm(pooled)} XLM already there, nothing to top up`);
   }
 
   // 6 ------------------------------------------------------------------ //
@@ -387,7 +410,7 @@ async function main(): Promise<void> {
       signers: [operator],
     }),
   );
-  console.log(`  ${xlm(RENT_ROUND_STROOPS)} XLM: ${txLink(deposited.hash)}`);
+  console.log(`  ${formatXlm(RENT_ROUND_STROOPS)} XLM: ${txLink(deposited.hash)}`);
 
   // A few claims, so the feed shows income being taken and not only paid in.
   for (const h of holders.slice(0, 3)) {
@@ -405,7 +428,7 @@ async function main(): Promise<void> {
       args: [Address.fromString(h.keypair.publicKey()).toScVal()],
       signers: [h.keypair],
     });
-    console.log(`  claimed ${xlm(claimable)} XLM`);
+    console.log(`  claimed ${formatXlm(claimable)} XLM`);
   }
 
   const left = await remainingShares(rpcServer, source, d.contracts.assetSale);
@@ -417,14 +440,13 @@ async function main(): Promise<void> {
   console.log(`  holders created   ${holders.length}`);
   console.log(`  shares sold       ${remaining - left} (sale now holds ${left})`);
   console.log(`  open orders       ${book.length}`);
-  console.log(`  reward pool       ${xlm(pool)} XLM vs ${xlm(outstanding)} outstanding`);
+  console.log(
+    `  reward pool       ${formatXlm(pool)} XLM vs ${formatXlm(outstanding)} outstanding`,
+  );
   console.log(`  keys              deployments/demo-wallets.json (gitignored)`);
   console.log(`\n  ${contractLink(d.contracts.assetSale)}`);
   fees.print();
   console.log('\nRecord the demo soon: the activity feed only reaches as far back as RPC keeps.');
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+runScript(main);

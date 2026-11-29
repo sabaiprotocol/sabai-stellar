@@ -1,76 +1,72 @@
 ﻿/**
- * Reproducible-build check: rebuild the contracts, then prove the bytes
- * running on testnet are the bytes in this repository.
+ * Reproducible-build check: prove that the bytes running on the network are
+ * the bytes this repository builds.
  *
  * Three values have to agree for each contract - the hash recorded in
- * deployments/testnet.json, the sha256 of the local artifact, and the wasm
+ * deployments/<network>.json, the sha256 of the local artifact, and the wasm
  * hash the network stores for the deployed instance. A reviewer can run this
- * without trusting anything in the repo except the source.
+ * without trusting anything in the repository except the source.
  *
- *   stellar contract build && npm run verify-wasm
+ * It does not build anything: it compares the artifacts already in
+ * contracts/target, so build them first, with the toolchain the repository
+ * pins (contracts/rust-toolchain.toml, stellar-cli 30.0.1):
+ *
+ *   npm run build:contracts && npm run verify-wasm
+ *
+ * `build:contracts` produces the testnet set, the registry with its `demo`
+ * feature included, because that is what testnet runs. Read-only: no key is
+ * loaded and nothing is signed. CI runs it every day (verify-deployment.yml).
  */
-import { Contract, type rpc, xdr } from '@stellar/stellar-sdk';
-import { readDeployment, WASM_DIR, wasmHash } from './lib.ts';
-import { server as rpcServer } from './tx.ts';
-
-type ContractKey = keyof ReturnType<typeof readDeployment>['contracts'] &
-  keyof ReturnType<typeof readDeployment>['wasmHashes'];
-
-const TARGETS: { name: string; contract: ContractKey; wasm: string }[] = [
-  { name: 'compliance-registry', contract: 'registry', wasm: 'compliance_registry.wasm' },
-  { name: 'share-token', contract: 'shareToken', wasm: 'share_token.wasm' },
-  { name: 'asset-sale', contract: 'assetSale', wasm: 'asset_sale.wasm' },
-  { name: 'asset-exchange', contract: 'exchange', wasm: 'asset_exchange.wasm' },
-  { name: 'rewards-distributor', contract: 'rewards', wasm: 'rewards_distributor.wasm' },
-];
-
-/** The wasm hash the network has stored for a deployed contract instance. */
-async function onChainWasmHash(server: rpc.Server, contractId: string): Promise<string> {
-  const key = new Contract(contractId).getFootprint();
-  const { entries } = await server.getLedgerEntries(key);
-  if (!entries.length) throw new Error(`no instance entry for ${contractId}`);
-
-  const instance = entries[0].val.contractData().val().instance();
-  const executable = instance.executable();
-  if (executable.switch() !== xdr.ContractExecutableType.contractExecutableWasm()) {
-    throw new Error(`${contractId} is not a wasm contract`);
-  }
-  return executable.wasmHash().toString('hex');
-}
+import {
+  CONTRACTS,
+  missingArtifacts,
+  readDeployment,
+  runScript,
+  WASM_DIR,
+  wasmHash,
+} from './lib.ts';
+import { onChainWasmHash, server } from './tx.ts';
 
 async function main(): Promise<void> {
   const d = readDeployment();
-  const server = rpcServer();
+  const missing = missingArtifacts();
+  if (missing.length > 0) {
+    throw new Error(
+      `Not built: ${missing.join(', ')}.\n` +
+        'verify-wasm compares the local artifacts and does not build them - run ' +
+        '`npm run build:contracts` first, then this again.',
+    );
+  }
+  const rpcServer = server();
 
   console.log(`Network: ${d.network} (protocol ${d.protocolVersion})`);
   console.log(`Local artifacts: ${WASM_DIR}\n`);
 
   let mismatches = 0;
-  for (const t of TARGETS) {
-    const contractId = d.contracts[t.contract];
-    const recorded = d.wasmHashes[t.contract];
-    const local = wasmHash(t.wasm);
-    const chain = await onChainWasmHash(server, contractId);
-    const ok = local === chain && local === recorded;
+  for (const { key, name, wasm } of CONTRACTS) {
+    const contractId = d.contracts[key];
+    const recorded = d.wasmHashes[key];
+    const local = wasmHash(wasm);
+    const chain = await onChainWasmHash(rpcServer, contractId);
+    const ok = chain !== null && local === chain && local === recorded;
     if (!ok) mismatches++;
 
-    console.log(`${t.name}`);
+    console.log(name);
     console.log(`  contract  ${contractId}`);
-    console.log(`  on-chain  ${chain}`);
+    console.log(`  on-chain  ${chain ?? 'no instance on this network'}`);
     console.log(`  recorded  ${recorded}`);
-    console.log(`  local     ${local}  ${ok ? '✅ match' : '❌ MISMATCH'}\n`);
+    console.log(`  local     ${local}  ${ok ? 'match' : 'MISMATCH'}\n`);
   }
 
-  if (mismatches) {
-    console.error(
-      `${mismatches} contract(s) differ from the deployed bytes — rebuild with the toolchain in the README before comparing.`,
+  if (mismatches > 0) {
+    throw new Error(
+      `${mismatches} contract(s) differ from the deployed bytes. Rebuild with ` +
+        '`npm run build:contracts` and the pinned toolchain (contracts/rust-toolchain.toml, ' +
+        'stellar-cli 30.0.1) before comparing; if they still differ, what is deployed is not ' +
+        'the code in this tree.',
     );
-    process.exit(1);
   }
-  console.log('Repository, local build and testnet all carry the same wasm ✅');
+  console.log('Repository, local build and network all carry the same wasm.');
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+runScript(main);

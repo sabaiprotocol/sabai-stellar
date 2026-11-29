@@ -46,7 +46,6 @@
  * of contracts and replaces the record (old contracts simply stop being
  * referenced).
  */
-import { join } from 'node:path';
 import { Address, Asset, Keypair, nativeToScVal, type rpc, type xdr } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
@@ -55,12 +54,13 @@ import {
   ASSET_SYMBOL,
   ASSET_TERMS,
   accountLink,
-  adminQuorum,
+  adminSigner,
   BUYBACK_DISCOUNT_BPS,
   buildContracts,
   CONTRACTS,
   type ContractKey,
   completeDeployment,
+  contractFor,
   contractLink,
   type Deployment,
   type Env,
@@ -68,10 +68,12 @@ import {
   EXCHANGE_MAX_RATE_STROOPS,
   EXCHANGE_MIN_RATE_STROOPS,
   errorMessage,
+  formatXlm,
   loadEnv,
   network,
   type PendingDeployment,
   readPendingDeployment,
+  runScript,
   SALE_COMMISSION_BPS,
   SALE_TRANCHE,
   SHARE_PRICE_STROOPS,
@@ -80,12 +82,12 @@ import {
   stellar,
   TOTAL_SHARES,
   termsScVal,
-  WASM_DIR,
   wasmHash,
+  wasmPath,
   withRetry,
   writePendingDeployment,
 } from './lib.ts';
-import { adminInvoker, invoke, onChainWasmHash, server, view, xlm } from './tx.ts';
+import { adminInvoker, invoke, onChainWasmHash, server, view } from './tx.ts';
 
 /**
  * 500 XLM in the buyback pool, from the deployer's friendbot-funded balance:
@@ -182,7 +184,7 @@ export async function runDeploy(options: DeployOptions = {}): Promise<void> {
     );
   }
 
-  const admin = adminInvoker(rpcServer, { adminPublic: env.adminPublic, quorum: adminQuorum(env) });
+  const admin = adminInvoker(rpcServer, adminSigner(env));
   /** An admin call: sourced by the multisig account, signed by a quorum of it. */
   const asAdmin = async (
     contractId: string,
@@ -215,8 +217,7 @@ export async function runDeploy(options: DeployOptions = {}): Promise<void> {
 
   /** Deploy one contract unless the checkpoint already has it. */
   const deploy = async (key: ContractKey, constructorArgs: () => string[]): Promise<void> => {
-    const contract = CONTRACTS.find((c) => c.key === key);
-    if (!contract) throw new Error(`unknown contract ${key}`);
+    const contract = contractFor(key);
     const existing = progress.contracts[key];
     if (existing) {
       console.log(`  already deployed: ${existing}`);
@@ -482,7 +483,7 @@ export async function runDeploy(options: DeployOptions = {}): Promise<void> {
       // the moment of the deposit, and right now that is this contract's own
       // unsold inventory, which never claims. `npm run deposit-round` seeds
       // one after the demo holders exist.
-      `Seeding the buyback pool (${xlm(BUYBACK_SEED_STROOPS)} XLM)`,
+      `Seeding the buyback pool (${formatXlm(BUYBACK_SEED_STROOPS)} XLM)`,
       () =>
         once('fund_buyback', async () => {
           const pooled = await read(id('assetSale'), 'buyback_pool');
@@ -490,7 +491,7 @@ export async function runDeploy(options: DeployOptions = {}): Promise<void> {
             throw new Error('asset-sale.buyback_pool() is not a number');
           const missing = BUYBACK_SEED_STROOPS - pooled;
           if (missing <= 0n) {
-            console.log(`  the pool already holds ${xlm(pooled)} XLM`);
+            console.log(`  the pool already holds ${formatXlm(pooled)} XLM`);
             return;
           }
           const sent = await invoke(rpcServer, {
@@ -621,20 +622,18 @@ async function record(
  * deployer's key reaches the CLI through its environment, not its argv.
  */
 function deployContract(env: Env, wasm: string, constructorArgs: string[]): string {
-  return stellar(['contract', 'deploy', '--wasm', join(WASM_DIR, wasm), '--', ...constructorArgs], {
+  return stellar(['contract', 'deploy', '--wasm', wasmPath(wasm), '--', ...constructorArgs], {
     source: Keypair.fromSecret(env.deployerSecret),
   });
 }
 
 if (process.argv[1]?.endsWith('deploy.ts')) {
-  const flags = process.argv.slice(2);
-  const unknown = flags.filter((flag) => flag !== '--fresh');
-  if (unknown.length > 0) {
-    console.error(`Unknown argument ${unknown.join(' ')}. Usage: npm run deploy [-- --fresh]`);
-    process.exit(1);
-  }
-  runDeploy({ fresh: flags.includes('--fresh') }).catch((e) => {
-    console.error(errorMessage(e));
-    process.exit(1);
+  runScript(async () => {
+    const flags = process.argv.slice(2);
+    const unknown = flags.filter((flag) => flag !== '--fresh');
+    if (unknown.length > 0) {
+      throw new Error(`Unknown argument ${unknown.join(' ')}. Usage: npm run deploy [-- --fresh]`);
+    }
+    await runDeploy({ fresh: flags.includes('--fresh') });
   });
 }

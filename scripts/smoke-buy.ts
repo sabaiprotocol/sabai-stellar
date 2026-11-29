@@ -14,15 +14,16 @@ import type { Order } from '@sabai/bindings-exchange';
 import type { Position } from '@sabai/bindings-rewards';
 import { Address, Keypair, nativeToScVal, type rpc, type xdr } from '@stellar/stellar-sdk';
 import {
-  errorMessage,
+  formatXlm,
   fundViaFriendbot,
   kycProviderKeypair,
   optionalKeypair,
   REWARD_ROUND_STROOPS,
   readDeployment,
+  runScript,
   txLink,
 } from './lib.ts';
-import { FeeLog, server as rpcServer, invoke as send, xlm as stroopsToXlm, view } from './tx.ts';
+import { FeeLog, server as rpcServer, invoke as send, view } from './tx.ts';
 
 const SHARES_TO_BUY = 3n;
 const SHARES_TO_SELL = 1n;
@@ -44,7 +45,7 @@ async function invoke(
     method,
     await send(rpcServer, { contractId, method, args, signers: [signer] }),
   );
-  console.log(`  ${method} tx: ${sent.hash} (fee ${stroopsToXlm(sent.feeCharged)} XLM)`);
+  console.log(`  ${method} tx: ${sent.hash} (fee ${formatXlm(sent.feeCharged)} XLM)`);
   return sent.hash;
 }
 
@@ -166,7 +167,7 @@ async function main(): Promise<void> {
     'claimable',
     buyerScVal,
   )) as bigint;
-  console.log(`  claimable: ${Number(claimable) / 1e7} XLM`);
+  console.log(`  claimable: ${formatXlm(claimable)} XLM`);
   if (claimable > 0n) {
     await invoke(server, buyer, d.contracts.rewards, 'claim', buyerScVal);
   } else if (operator) {
@@ -316,10 +317,8 @@ async function main(): Promise<void> {
     `  after the partial fill the order held: ${afterSwap ? afterSwap.remaining : 'nothing'} (expected ${expectedAfterFill})`,
   );
   console.log(`  shares still in the sale contract: ${remaining}`);
-  console.log(`  buyer claimed rewards: ${Number(claimed) / 1e7} XLM`);
-  console.log(
-    `  rewards pool ${stroopsToXlm(pool)} XLM vs outstanding ${stroopsToXlm(outstanding)}`,
-  );
+  console.log(`  buyer claimed rewards: ${formatXlm(claimed)} XLM`);
+  console.log(`  rewards pool ${formatXlm(pool)} XLM vs outstanding ${formatXlm(outstanding)}`);
   if (shares !== expected) throw new Error(`expected seller balance ${expected}, got ${shares}`);
   if (shares2 !== 1n) throw new Error(`expected P2P buyer balance 1, got ${shares2}`);
   if (afterSwap?.remaining !== expectedAfterFill) {
@@ -348,7 +347,4 @@ async function main(): Promise<void> {
   fees.print(true);
 }
 
-main().catch((e) => {
-  console.error(errorMessage(e));
-  process.exit(1);
-});
+runScript(main);

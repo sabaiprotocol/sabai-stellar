@@ -8,9 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
 import {
+  bindingsPackage,
   CONTRACTS,
+  type ContractKey,
   completeDeployment,
+  contractFor,
   type Deployment,
+  missingArtifacts,
   type PendingDeployment,
   ROOT,
   readDeployment,
@@ -58,6 +62,34 @@ describe('the contract table', () => {
       assert.equal(new Set(values).size, values.length, field);
     }
     for (const { wasm } of CONTRACTS) assert.match(wasm, /^[a-z_]+\.wasm$/);
+  });
+
+  it('names each artifact after its crate, the way cargo does', () => {
+    for (const { name, wasm } of CONTRACTS) assert.equal(wasm, `${name.replaceAll('-', '_')}.wasm`);
+  });
+
+  it('matches the committed bindings packages, directory and npm name', () => {
+    for (const contract of CONTRACTS) {
+      const manifest: unknown = JSON.parse(
+        readFileSync(join(ROOT, 'packages', 'bindings', contract.bindings, 'package.json'), 'utf8'),
+      );
+      assert.ok(typeof manifest === 'object' && manifest !== null && 'name' in manifest);
+      assert.equal(manifest.name, bindingsPackage(contract));
+    }
+    assert.deepEqual(
+      readdirSync(join(ROOT, 'packages', 'bindings')).sort(),
+      CONTRACTS.map((c) => c.bindings).sort(),
+    );
+  });
+
+  it('looks a contract up by key, and refuses one it does not have', () => {
+    assert.equal(contractFor('rewards').name, 'rewards-distributor');
+    assert.throws(() => contractFor('nope' as ContractKey), /unknown contract nope/);
+  });
+
+  it('reports a missing artifact by its path in the repository', () => {
+    const expected = CONTRACTS.map((c) => `contracts/target/wasm32v1-none/release/${c.wasm}`);
+    for (const path of missingArtifacts()) assert.ok(expected.includes(path), path);
   });
 });
 
