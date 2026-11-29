@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start --port 3030",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
     "test": "vitest run",
     "generate:sprite": "node scripts/generate-sprite.mjs"
   },
