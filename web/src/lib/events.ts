@@ -435,12 +435,26 @@ export interface ActivityRecord {
   amount: bigint;
   /** Stroops paid (buy/list ask) or received (sell/claim/p2p-sell). */
   stroops: bigint;
+  /**
+   * The price per share the trade was struck at, or null where there is none
+   * (claims, cancellations). For a P2P sale this is the order's price, not
+   * `stroops / amount`: the seller receives the price less the commission.
+   */
+  priceStroops: bigint | null;
   /** Counterparty address for P2P rows, null otherwise. */
   counterparty: string | null;
   /** Exchange order this row belongs to, for the ones that have one. */
   orderId: bigint | null;
   txHash: string;
   closedAt: string;
+}
+
+/**
+ * A total over a number of shares, per share. The contracts refuse a zero
+ * amount, but a decoded event is not trusted to have come from them.
+ */
+function perShare(total: bigint, shares: bigint): bigint | null {
+  return shares > 0n ? total / shares : null;
 }
 
 /**
@@ -462,15 +476,37 @@ export function activityOf(address: string, events: ContractEvent[]): ActivityRe
     switch (e.name) {
       case 'buy':
         if (e.buyer !== address) break;
-        out.push({ ...base, kind: 'buy', orderId: null, amount: e.amount, stroops: e.cost });
+        out.push({
+          ...base,
+          kind: 'buy',
+          orderId: null,
+          amount: e.amount,
+          stroops: e.cost,
+          priceStroops: perShare(e.cost, e.amount),
+        });
         break;
       case 'sell':
         if (e.seller !== address) break;
-        out.push({ ...base, kind: 'sell', orderId: null, amount: e.amount, stroops: e.payout });
+        // What the pool paid per share: the price less the buyback discount.
+        out.push({
+          ...base,
+          kind: 'sell',
+          orderId: null,
+          amount: e.amount,
+          stroops: e.payout,
+          priceStroops: perShare(e.payout, e.amount),
+        });
         break;
       case 'claim':
         if (e.user !== address) break;
-        out.push({ ...base, kind: 'claim', orderId: null, amount: 0n, stroops: e.amount });
+        out.push({
+          ...base,
+          kind: 'claim',
+          orderId: null,
+          amount: 0n,
+          stroops: e.amount,
+          priceStroops: null,
+        });
         break;
       case 'order_added':
         if (e.seller !== address) break;
@@ -480,18 +516,31 @@ export function activityOf(address: string, events: ContractEvent[]): ActivityRe
           orderId: e.orderId,
           amount: e.amount,
           stroops: e.amount * e.rate,
+          priceStroops: e.rate,
         });
         break;
       case 'order_closed':
         cancelled.add(e.orderId);
         if (e.seller !== address) break;
-        out.push({ ...base, kind: 'unlist', orderId: e.orderId, amount: 0n, stroops: 0n });
+        out.push({
+          ...base,
+          kind: 'unlist',
+          orderId: e.orderId,
+          amount: 0n,
+          stroops: 0n,
+          priceStroops: null,
+        });
         break;
       case 'order_swap': {
         filled.set(e.orderId, (filled.get(e.orderId) ?? 0n) + e.amount);
         // Both sides are topics - one event feeds the buyer's and the
         // seller's history with the right sign.
-        const swap = { ...base, orderId: e.orderId, amount: e.amount };
+        const swap = {
+          ...base,
+          orderId: e.orderId,
+          amount: e.amount,
+          priceStroops: perShare(e.cost, e.amount),
+        };
         if (e.buyer === address) {
           out.push({
             ...swap,

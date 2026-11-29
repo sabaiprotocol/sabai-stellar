@@ -307,6 +307,35 @@ describe('activityOf', () => {
     expect(asSeller?.id).not.toBe(asBuyer?.id);
   });
 
+  it('prices a P2P sale at the order price, not at what reached the seller', () => {
+    // 4 shares at 120: the buyer pays 480, the seller receives 470 after commission.
+    const swap = orderSwap(BOB, ALICE, 7n, 4n, 480n, 470n);
+    const [asSeller] = activityOf(ALICE, decoded([swap]));
+    const [asBuyer] = activityOf(BOB, decoded([swap]));
+    expect(asSeller).toMatchObject({ stroops: 470n, priceStroops: 120n });
+    expect(asBuyer).toMatchObject({ stroops: 480n, priceStroops: 120n });
+  });
+
+  it('prices every other row from what its event carries', () => {
+    const records = activityOf(
+      ALICE,
+      decoded([
+        buy(ALICE, 3n, 300n, 6n),
+        sell(ALICE, 2n, 190n),
+        claim(ALICE, 55n),
+        orderAdded(ALICE, 7n, 10n, 120n),
+        orderClosed(ALICE, 7n, false),
+      ]),
+    );
+    expect(records.map((r) => [r.kind, r.priceStroops])).toEqual([
+      ['unlist', null],
+      ['list-closed', 120n],
+      ['claim', null],
+      ['sell', 95n],
+      ['buy', 100n],
+    ]);
+  });
+
   it('maps sale and rewards events to the wallet they name', () => {
     const records = activityOf(
       ALICE,

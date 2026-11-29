@@ -73,17 +73,17 @@ function isListing(kind: ActivityRecord['kind']): boolean {
   return kind === 'list' || kind === 'list-closed';
 }
 
-/** Price per share, derived from the amounts the event carries. */
 function unitPrice(r: ActivityRecord): string {
-  if (r.amount === 0n) return '—';
-  return `${stroopsToXlm(r.stroops / r.amount)} XLM`;
+  return r.priceStroops === null ? '—' : `${stroopsToXlm(r.priceStroops)} XLM`;
 }
 
 function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
   const hash = <TxHash hash={r.txHash} />;
   const date = <time dateTime={r.closedAt}>{formatDateTime(r.closedAt)}</time>;
   const shares = `${r.amount} ${DEMO_ASSET.symbol}`;
-  const key = `${r.txHash}-${r.kind}`;
+  // The record id, not hash and kind: one transaction can hold two rows of
+  // the same kind, and React would then drop or reuse one of them.
+  const key = r.id;
 
   if (tab === 'buy') {
     const p2p = r.kind === 'p2p-buy';
