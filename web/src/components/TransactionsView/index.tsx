@@ -9,7 +9,7 @@ import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useActivity } from '@/hooks/useChainData';
 import type { ActivityRecord } from '@/lib/events';
-import { formatXlm, plural, shortAddress, stroopsToXlm } from '@/lib/format';
+import { formatDateTime, formatXlm, plural, shortAddress, stroopsToXlm } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './TransactionsView.module.scss';
 
@@ -73,16 +73,6 @@ function isListing(kind: ActivityRecord['kind']): boolean {
   return kind === 'list' || kind === 'list-closed';
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 /** Price per share, derived from the amounts the event carries. */
 function unitPrice(r: ActivityRecord): string {
   if (r.amount === 0n) return '—';
@@ -91,7 +81,7 @@ function unitPrice(r: ActivityRecord): string {
 
 function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
   const hash = <TxHash hash={r.txHash} />;
-  const date = <time>{formatDate(r.closedAt)}</time>;
+  const date = <time dateTime={r.closedAt}>{formatDateTime(r.closedAt)}</time>;
   const shares = `${r.amount} ${DEMO_ASSET.symbol}`;
   const key = `${r.txHash}-${r.kind}`;
 

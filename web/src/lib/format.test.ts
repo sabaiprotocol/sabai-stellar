@@ -9,7 +9,11 @@ import {
   clampAmount,
   formatAmount,
   formatBps,
+  formatDate,
+  formatDateTime,
+  formatTime,
   formatXlm,
+  ledgerTime,
   plural,
   shortAddress,
   stroopsToXlm,
@@ -126,6 +130,25 @@ describe('plural', () => {
     expect(plural(1n, 'share')).toBe('1 share');
     expect(plural(0, 'share')).toBe('0 shares');
     expect(plural(3n, 'order')).toBe('3 orders');
+  });
+});
+
+describe('dates', () => {
+  // Built from local fields, so the expectation holds in any time zone.
+  const when = new Date(2026, 7, 4, 13, 59, 30);
+
+  it('prints one style everywhere', () => {
+    expect(formatDate(when)).toBe('04 Aug 2026');
+    expect(formatDateTime(when)).toBe('04 Aug 2026, 13:59');
+    expect(formatTime(when)).toBe('13:59');
+  });
+
+  it('reads the ISO strings RPC returns', () => {
+    expect(formatDate(when.toISOString())).toBe('04 Aug 2026');
+  });
+
+  it('turns a ledger timestamp in seconds into a date', () => {
+    expect(ledgerTime(1_785_000_000n).getTime()).toBe(1_785_000_000_000);
   });
 });
 

@@ -67,6 +67,32 @@ export function clampAmount(amount: number, max: number): number {
   return Math.min(Math.max(amount, 1), max);
 }
 
+const DAY: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' };
+const MINUTE: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+
+/* One locale for every date in the app, so a table never mixes two styles.
+   The time zone is the reader's own. */
+
+/** "04 Aug 2026" */
+export function formatDate(date: Date | string): string {
+  return new Date(date).toLocaleDateString('en-GB', DAY);
+}
+
+/** "04 Aug 2026, 13:59" */
+export function formatDateTime(date: Date | string): string {
+  return new Date(date).toLocaleString('en-GB', { ...DAY, ...MINUTE });
+}
+
+/** "13:59" */
+export function formatTime(date: Date | string): string {
+  return new Date(date).toLocaleTimeString('en-GB', MINUTE);
+}
+
+/** A ledger timestamp - seconds since the epoch, as the contracts store it. */
+export function ledgerTime(seconds: bigint): Date {
+  return new Date(Number(seconds) * 1000);
+}
+
 export type ContractErrors = Record<number, string>;
 
 /**

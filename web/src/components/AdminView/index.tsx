@@ -6,7 +6,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { readFailure, useAdminFeed, useAdminState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
-import { shortAddress } from '@/lib/format';
+import { formatTime, shortAddress } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER, hasConsoleAccess } from '@/lib/stellar';
 import { ActionCard } from './ActionCard';
 import styles from './AdminView.module.scss';
@@ -211,12 +211,9 @@ export function AdminView() {
                   {e.actors.map((a) => shortAddress(a)).join(' → ') || '—'}
                 </span>
                 <span className={styles.rowData}>{e.data.join(' · ') || '—'}</span>
-                <span className={styles.rowTime}>
-                  {new Date(e.closedAt).toLocaleTimeString('en-GB', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
+                <time className={styles.rowTime} dateTime={e.closedAt}>
+                  {formatTime(e.closedAt)}
+                </time>
                 <a
                   className={styles.rowLink}
                   href={`${EXPLORER}/tx/${e.txHash}`}

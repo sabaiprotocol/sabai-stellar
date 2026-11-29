@@ -9,7 +9,7 @@ import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useOrders } from '@/hooks/useChainData';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
-import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
+import { formatDate, formatXlm, ledgerTime, shortAddress, stroopsToXlm } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './OrderBook.module.scss';
 
@@ -53,12 +53,8 @@ export function OrderBook() {
         <Badge key='status' tone={partial ? 'orange' : 'green'}>
           {partial ? 'Partially filled' : 'Open'}
         </Badge>,
-        <time key='placed'>
-          {new Date(Number(o.created_at) * 1000).toLocaleDateString('en-GB', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          })}
+        <time key='placed' dateTime={ledgerTime(o.created_at).toISOString()}>
+          {formatDate(ledgerTime(o.created_at))}
         </time>,
         own ? (
           <button

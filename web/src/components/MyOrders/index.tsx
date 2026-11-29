@@ -6,7 +6,7 @@ import { Button } from '@/components/UI/Button';
 import { Notice } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
-import { formatXlm, stroopsToXlm } from '@/lib/format';
+import { formatDate, formatXlm, ledgerTime, stroopsToXlm } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './MyOrders.module.scss';
 
@@ -32,11 +32,7 @@ export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore }: Pro
           {
             icon: 'calendar',
             title: 'Order placed',
-            value: new Date(Number(order.created_at) * 1000).toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: 'short',
-              year: 'numeric',
-            }),
+            value: formatDate(ledgerTime(order.created_at)),
           },
           {
             icon: 'coins',

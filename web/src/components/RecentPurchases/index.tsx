@@ -2,7 +2,7 @@
 
 import { LoadError } from '@/components/UI/Notice';
 import { readFailure, useRecentBuys } from '@/hooks/useChainData';
-import { formatXlm, shortAddress } from '@/lib/format';
+import { formatTime, formatXlm, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './RecentPurchases.module.scss';
 
@@ -36,12 +36,9 @@ export function RecentPurchases() {
             </span>
             <span className={styles.amount}>+{b.amount.toString()} SLR1</span>
             <span className={styles.cost}>{formatXlm(b.cost)} XLM</span>
-            <span className={styles.time}>
-              {new Date(b.closedAt).toLocaleTimeString('en-GB', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </span>
+            <time className={styles.time} dateTime={b.closedAt}>
+              {formatTime(b.closedAt)}
+            </time>
             <a
               className={styles.link}
               href={`${EXPLORER}/tx/${b.txHash}`}
