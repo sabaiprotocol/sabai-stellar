@@ -1,12 +1,14 @@
 # Hosting the dApp
 
 The five contracts are already on testnet and this page has nothing to do with
-them — `scripts/npm run deploy` is what puts contracts on the ledger. What
-follows is only about serving `web/`, the front end that talks to them.
+them — `npm run deploy`, run in `scripts/`, is what puts contracts on the
+ledger. What follows is only about serving `web/`, the front end that talks to
+them.
 
-The app has no backend. It reads the ledger over public Soroban RPC and every
-signature happens inside Freighter, so there is no server-side secret to leak
-and nothing to protect beyond the static build itself.
+The app has no backend. It reads contract state over public Soroban RPC and the
+wallet's XLM balance from Horizon, and every signature happens inside Freighter,
+so there is no server-side secret to leak and nothing to protect beyond the
+build itself.
 
 The live deployment is **<https://sabai-stellar.vercel.app>**, built from `main`
 on every push.
@@ -18,9 +20,11 @@ directory twice:
 
 | What reaches out | Where it goes |
 | --- | --- |
-| [`web/src/lib/stellar.ts`](../web/src/lib/stellar.ts) | `../../../deployments/testnet.json` — the contract addresses |
-| [`web/src/config/documents.ts`](../web/src/config/documents.ts) | the same file, for the anchored document hashes |
+| [`web/src/lib/stellar.ts`](../web/src/lib/stellar.ts) and the other modules that import the deployment record, such as [`web/src/config/documents.ts`](../web/src/config/documents.ts) | `deployments/testnet.json` at the repository root — the contract addresses, the recorded wasm hashes and protocol, and the asset's figures as deployed |
 | `@sabai/bindings-*` dependencies | `packages/bindings/*`, resolved from the repository root |
+
+The hash of the anchored legal documents is not read from that file: the app
+reads it live, from `share_token.terms()`.
 
 So a host that copies only `web/` into the build container will fail at module
 resolution. The whole repository has to be present, with the build run from
@@ -36,7 +40,7 @@ import:
 | Setting | Value | Why |
 | --- | --- | --- |
 | Root Directory | `web` | Where the Next.js app lives |
-| Include files outside of the Root Directory | on | The three reach-outs above. Off, the build fails on `deployments/testnet.json` |
+| Include files outside of the Root Directory | on | The two reach-outs above. Off, the build fails on `deployments/testnet.json` |
 | Node.js Version | 24.x | Matches `engines.node` in the root `package.json` |
 
 Import at [vercel.com/new](https://vercel.com/new). The repository sits in the
@@ -62,11 +66,11 @@ Unset, it falls back to `http://localhost:3030` and the only symptom is a broken
 preview image when the link is pasted into a chat. Set it after the first deploy,
 once the domain is known, and redeploy.
 
-Nothing else is read from the environment. The contract addresses, the wasm
-hashes and the document anchors all come from `deployments/testnet.json`, which
-is committed on purpose: everything in it is public on the ledger anyway, and a
-reviewer checking the app against the chain should not have to be told the
-addresses out of band.
+Nothing else is read from the environment. The contract addresses and the wasm
+hashes come from `deployments/testnet.json`, which is committed on purpose:
+everything in it is public on the ledger anyway, and a reviewer checking the app
+against the chain should not have to be told the addresses out of band. The
+document anchor is not in that file; the app reads it from the share token.
 
 Never set `DEPLOYER_SECRET`, `TREASURY_SECRET` or any other key from `.env` as a
 hosting environment variable. The front end has no code path that would read one.
@@ -76,8 +80,13 @@ hosting environment variable. The front end has no code path that would read one
 `next build` prerenders all seven routes and the app has no server-rendered data,
 but it is still a standard Next.js build rather than a plain folder of files. Any
 host that can run the repository's install from the root and then `next start`
-from `web/` will serve it — or add `output: 'export'` to
-[`web/next.config.ts`](../web/next.config.ts) and upload `web/out/` anywhere at all.
+from `web/` will serve it.
+
+A static export (`output: 'export'`) is not a drop-in alternative.
+[`web/next.config.ts`](../web/next.config.ts) sets the security headers — the
+Content-Security-Policy among them — through `headers()`, which a static export
+does not serve. A host fed `web/out/` would have to set every one of those
+headers itself, from [`web/src/config/security.ts`](../web/src/config/security.ts).
 
 ```bash
 npm install                 # from the repository root, links the workspaces

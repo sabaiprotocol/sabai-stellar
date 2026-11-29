@@ -40,10 +40,15 @@ flowchart LR
 
 ```bash
 npm ci
-npm run test:contracts      # 171 tests; needs the Rust toolchain pinned in contracts/
-npm run build:contracts     # needs stellar-cli 30
+npm run test:contracts      # 171 test functions; needs the Rust toolchain pinned in contracts/
+npm run build:contracts     # needs stellar-cli 30.0.1 to reproduce the deployed hashes
 cd scripts && npm run verify-wasm   # the deployed code is the code you just built
 ```
+
+Cargo reports more than 171 tests: `test:contracts` runs the registry's suite a
+second time with the `demo` feature. And it is stellar-cli 30.0.1 exactly, the
+version CI pins, that reproduces the deployed hashes; a newer 30.x builds, but is
+not guaranteed to produce the same bytes.
 
 `verify-wasm` needs no keys: it reads the five contract instances from public
 RPC and compares the hash the network stores with your build and with

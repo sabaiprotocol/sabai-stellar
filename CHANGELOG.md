@@ -1,8 +1,70 @@
 # Changelog
 
 What changed in each version, in the order a holder or a reviewer would care
-about it. Versions are tagged; the wasm hashes each one deploys are in
-[`deployments/testnet.json`](deployments/testnet.json).
+about it. Only 0.2.0 is tagged (`v0.2.0`); 0.1.0 has no tag. The wasm
+hashes of the version deployed now are in
+[`deployments/testnet.json`](deployments/testnet.json), and earlier ones in that
+file's history.
+
+## Unreleased
+
+No contract changes: testnet still runs the 0.2.0 wasm.
+
+### Fixed
+
+- **The governance drill could downgrade the live registry.** Its no-op
+  `upgrade` sent the hash in the deployment record rather than the one the
+  registry runs, so a stale record would have re-pointed it at older code. It
+  now reads the hash from the ledger, and stops, naming `npm run verify-wasm`,
+  when the record disagrees.
+- **`seed-demo` priced its purchases at the deploy-time price.** After
+  `npm run admin -- set-price` every purchase failed with #309, once the wallets
+  had already been funded and admitted. It now reads `price()`, and whether the
+  sale is open, before funding anything.
+- **`npm run admin` stopped at the first failure of a five-contract role
+  change** and printed only the error, leaving the contracts with different
+  roles. It now says which contracts have the change and which do not, and a
+  rerun skips those already in place.
+- **A failed protocol-version read was recorded as protocol 0** in the public
+  deployment record. `deploy` now fails that step, which a rerun continues from;
+  `upgrade` keeps the recorded value.
+- **`setup-multisig` sent friendbot after any account Horizon failed to load.**
+  Only a 404 means the account does not exist; anything else is now reported as
+  the Horizon error.
+- **The compliance drill passed when it could not return the shares it
+  confiscated**, printing a note instead. It now refuses to start unless
+  `TREASURY_SECRET` is the token's treasury, and a failed restore fails the
+  drill.
+- **The temporary copies of `.env` and the demo wallets' keys were not
+  gitignored**, and a run killed between writing and renaming left one behind.
+  They are now dot-prefixed `*.tmp` files, which are ignored, as is every
+  `.env.*` but the template.
+- The drills' "could not restore" banner masks secret seeds, like the rest of
+  the scripts' output.
+- The deployment record names protocol 30, and `upgrade` keeps it current.
+- dApp: the payout is shown after a sell-back, and hashes appear as hex in the
+  admin feed.
+- dApp: clearer error and unknown-outcome handling, corrected terms and admin
+  console copy.
+
+### Documentation
+
+- The governance drill re-points the registry at the wasm it already runs and
+  never calls `accept_admin`. The pages that said it replaces code, or checks
+  every claim about governance, now say what it checks; replacing code is
+  `npm run upgrade`, as in the 0.2.0 release.
+- A halt stops every movement of shares that asks the registry, the refund of a
+  cancelled order included, and does not stop `revoke_shares`, deposits or
+  claims. "Halts everything" and "a seller can always cancel" are corrected
+  wherever they appeared.
+- An admission is kept alive by the `allowed` check since 0.2.0; a suspension
+  and the registry's own instance entry are not.
+- The dApp also reads Horizon and uses friendbot, and its activity feed covers
+  about a day because that is how far back it reads, not what RPC keeps.
+- Smaller corrections: stellar-cli 30.0.1 exactly reproduces the hashes; 171 is
+  the number of test functions; which scripts need which keys; a static export
+  would drop the security headers; the platform terms and the legal pack's
+  table of enforcement.
 
 ## 0.2.0
 

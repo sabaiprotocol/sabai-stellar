@@ -30,11 +30,15 @@ flowchart LR
   F[Freighter]
   W["Next.js dApp<br/>static, no server"]
   RPC[[Soroban RPC]]
+  HZ[[Horizon]]
+  FB[[friendbot]]
 
   U --> F
   U --> W
   W -- "sign" --> F
   W -- "simulate · submit · getEvents" --> RPC
+  W -- "XLM balance" --> HZ
+  W -- "fund a test account" --> FB
 
   subgraph chain [Stellar testnet]
     REG[compliance-registry<br/>who may hold shares]
@@ -62,13 +66,16 @@ read back, and the distributor reads the token only from a holder's own `claim`
 or `settle`, which the token never calls. The interfaces are declared once, in
 `contracts/interfaces`, and both sides compile against them.
 
-Everything the interface shows is read from RPC at request time. Delete the
-frontend and every rule still holds — which is the point of putting them in
-contracts rather than in an API.
+The interface reads contract state from Soroban RPC at request time, the
+wallet's XLM balance from Horizon, and funds a test account through friendbot —
+three public testnet services, and no server of ours. Delete the frontend and
+every rule still holds — which is the point of putting them in contracts rather
+than in an API.
 
 The honest cost of having no backend is visible in the app: the activity feed
-covers roughly the last 24 hours, because that is what public RPC retains and
-there is nothing else remembering.
+covers roughly the last 24 hours. Public RPC keeps events for about a week; a
+day is how far back the app chooses to page through them from a browser, and
+there is nothing else remembering them.
 
 ## Production: the same core, with services around it
 

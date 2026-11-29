@@ -17,7 +17,7 @@ The registry holds two separate maps and two separate roles.
 | `register(user)` | the investor themselves | demo shortcut, so the flow is walkable without a KYC vendor. Compiled in only with the `demo` cargo feature |
 | `set_participant(addr, allowed)` | only `admin` (2 of 3) | admits a protocol contract that has to hold shares |
 | `set_kyc_provider(provider)` | only `admin` (2 of 3) | rotate providers without redeploying |
-| `pause(caller)` | `admin` or `operator` | halts every movement of shares across the whole deployment |
+| `pause(caller)` | `admin` or `operator` | halts every movement of shares that asks the registry, across the whole deployment — all of them but `revoke_shares` |
 | `resume()` | only `admin` (2 of 3) | lifts it again — a narrower list than `pause` on purpose |
 
 The provider check runs before `require_auth`, so a stranger gets
@@ -60,10 +60,10 @@ here. `npm run smoke-buy` admits its second buyer through `register_verified`.
 
 ## What the gate actually covers
 
-The registry is asked by `share-token` on every `mint`, `transfer` and
-`transfer_from`, for **both sides** of the movement. Checking only in the sale
-and exchange contracts would leave a plain wallet-to-wallet transfer as a way
-around the whole thing.
+The registry is asked by `share-token` on every `mint`, `transfer`,
+`transfer_from` and `burn`, for **both sides** of a transfer. Checking only in
+the sale and exchange contracts would leave a plain wallet-to-wallet transfer as
+a way around the whole thing.
 
 Revocation freezes rather than confiscates. A revoked holder keeps their shares
 and loses the ability to move or receive any.
@@ -97,11 +97,13 @@ narrower question is what separates the two.
 ## The halt
 
 `pause` is the incident switch, and it lives here rather than in each contract
-because this is the contract they all already consult. One admin transaction
-makes `allowed` return false for every address, which stops minting, transfers,
-purchases, buybacks, listings and fills across all five contracts at once - no
-pause logic anywhere else, and no extra fee, since the call was already part of
-every write.
+because this is the contract they all already consult. One transaction, from
+the operator or the admin, makes `allowed` return false for every address, which
+stops minting, transfers, burns, purchases, buybacks, listings, fills and the
+refund of a cancelled order across all five contracts at once - no pause logic
+anywhere else, and no extra fee, since the call was already part of every
+movement of shares. Rent deposits and claims do not ask `allowed`, so income
+keeps flowing in and out through a halt.
 
 The exception is `share-token.revoke_shares`, which does not consult the
 registry at all. An incident is when a forced revocation is most likely to be
@@ -109,13 +111,16 @@ needed, and the address it targets is usually the one that was just frozen or
 revoked, so a clawback that respected the gate would be useless in exactly the
 case it exists for.
 
-Shares already sitting in exchange escrow freeze too, in both directions. The
-refund cannot go through because it is a transfer into the revoked address, and
+Shares already sitting in exchange escrow freeze too, in both directions -
+under a halt, and for a seller who is frozen or revoked. Cancelling the order,
+by the seller or by the operator, cannot go through because its refund is a
+token transfer into the seller's address, which the token checks; and
 `swap_order` refuses to fill the order because it checks the seller against the
 registry as well as the buyer. Without that second check the escrow would be
 the one gap in the gate: the shares leave from the exchange's own address and
 the payment is a plain SAC transfer, so nothing else in the stack would ever
-ask about the seller. Admitting them again releases both paths.
+ask about the seller. Lifting the halt, or the seller's suspension, or admitting
+them again, releases both paths.
 
 ## What is simulated
 
@@ -186,16 +191,23 @@ else stays, including every already admitted investor.
 
 ## Known gaps
 
-- **No expiry, and the TTL is not a substitute for one.** An entry persists
-  until its storage TTL lapses, which is 90 days from the last write and is
-  *not* extended by being read. What happens then is worth stating precisely,
-  because it is not "the entry becomes false": an archived persistent entry
-  makes the host reject any transaction that touches it until it is restored.
-  So an investor who does not transact for 90 days does not quietly become
-  ineligible - their calls start failing with an archival error instead of a
-  clean `NotAllowed`. The direction is safe (nothing opens up by itself) but
-  the failure is opaque, and the same applies to a suspension left in place
-  that long. A production registry stores a valid-until ledger, enforces it in
+- **No expiry, and the TTL is not a substitute for one.** A registry entry
+  persists until its storage TTL lapses: 90 days after it was last written or
+  extended. Since 0.2.0 an admission - the investor or participant entry - is
+  also extended by the `allowed` check that every movement of shares makes
+  (`read_admission`, topped up once it has run down by a day), so an address
+  that keeps transacting keeps its admission alive. A suspension is not: the
+  freeze entry is extended only when it is written. Nor is the registry's own
+  instance entry - the halt flag and the provider - which `allowed` reads
+  without extending, so it lives about 30 days past the registry's last write. What
+  happens when an entry lapses is worth stating precisely, because it is not
+  "the entry becomes false": an archived entry makes the host reject any
+  transaction that touches it until it is restored. So an investor who does not
+  transact for 90 days does not quietly become ineligible - their calls start
+  failing with an archival error instead of a clean `NotAllowed`. The direction
+  is safe (nothing opens up by itself) but the failure is opaque, and the same
+  applies to a suspension left in place that long, and to the whole registry if
+  nothing writes to it for 30 days. A production registry stores a valid-until ledger, enforces it in
   the check, and extends the TTL well past it so the two never interact — which
   is also what [08-OPERATING-POLICY.md](legal/08-OPERATING-POLICY.md) §2 assumes
   when it says a lapsed verification results in suspension until renewed. Today

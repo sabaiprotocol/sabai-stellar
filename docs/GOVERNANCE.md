@@ -1,9 +1,26 @@
 # Who controls this asset
 
-Four keys, and none of them can do the others' job. Every claim on this page is
-checked on-chain by `npm run governance-drill`, which halts the deployment,
-tries to lift the halt with the wrong key, replaces a contract's code and reads
-the state back — against the live testnet deployment, in about a minute.
+Four keys, and none of them can do the others' job. `npm run governance-drill`
+checks the core of this page on-chain, against the live testnet deployment, in
+about a minute:
+
+- one admin signature is refused by the network with `txBadAuth`, two go through;
+- naming a successor with `transfer_admin` leaves the admin unchanged, and
+  `cancel_transfer_admin` withdraws it;
+- the operator can halt the deployment, cannot lift the halt, and the admin
+  quorum can;
+- the operator cannot reprice, promote itself, withdraw from the buyback pool or
+  confiscate, and can open and close the sale;
+- a second issuance is refused even with the quorum's signatures;
+- a stranger cannot halt anything;
+- `upgrade` is refused with one signature and accepted with two, and the
+  registry's roles, provider and participant list read back unchanged.
+
+What it does not check: it never calls `accept_admin`, since that needs the
+successor's own key, and its `upgrade` re-points the registry at the wasm hash
+it is already running rather than installing different code (see
+[Replacing the code](#replacing-the-code)). The KYC provider's powers are
+exercised by `npm run compliance-drill`, not this one.
 
 ## The roles
 
@@ -89,7 +106,10 @@ Three of the operator's powers look like they move value and do not:
 - `close_order_by` returns escrowed shares to their seller and can send them
   nowhere else.
 - `set_available` stops trade. `sell` and `close_order` stay open either way, so
-  closing a market never traps a holder who wants out.
+  closing a market never traps a holder who wants out. The deployment-wide halt
+  is a different switch: selling back and the refund of a cancelled order both
+  move shares through the registry check, so both stop while it is in force, as
+  they do for a holder who is frozen or revoked.
 
 `set_price` is not on that list even though it looks routine. A price of one
 stroop empties the inventory into whoever notices first, so a stolen hot key
@@ -107,7 +127,10 @@ This version cannot land anywhere that did not sign for it.
 
 Each contract stores its own roles, so a handover is five transactions.
 `npm run admin -- transfer-admin G…` fans out across all five rather than
-leaving four of them behind.
+leaving four of them behind. If one of the five fails it says which contracts
+have the change and which do not, and running it again skips those already in
+place; `set-operator` and `cancel-transfer` work the same way. The successor
+then calls `accept_admin` on each of the five itself.
 
 ## Replacing the code
 
@@ -116,9 +139,15 @@ network. Admin only, so two of three signatures. Storage is untouched: an
 upgrade that changes the shape of what is stored has to migrate it in a call
 made afterwards.
 
-The drill proves the mechanism rather than describing it — one signature is
-refused, two go through, and the registry's roles, provider and participant list
-all read back unchanged afterwards.
+The drill proves who can reach that entrypoint rather than describing it — one
+signature is refused, two go through, and the registry's roles, provider and
+participant list all read back unchanged afterwards. It does that by re-pointing
+the registry at the wasm hash it is already running, and stops if the deployment
+record disagrees with the ledger about what that is. It does not install
+different code. Replacing the code is `npm run upgrade`: it uploads the new
+build, sends `upgrade` with the quorum and records the new hash, contract by
+contract. The 0.2.0 release replaced all five contracts that way; the
+transactions and what they cost are in [WHY-STELLAR.md](WHY-STELLAR.md).
 
 Two signatures are what the *contract* requires. What the pack requires around
 them is an independent audit of the new code, notice to holders naming the hash
@@ -145,8 +174,9 @@ handover is what is actually enforced today.
 - **The KYC provider is one key.** In production it belongs to the licensed
   provider and should be their multisig, for exactly the reasons above.
 - **The treasury is one key.** It holds no shares in the steady state — the
-  issuance went straight into the sale contract — but it is the destination of
-  every forced revocation, so it should be a multisig too.
+  issuance is minted to it, and the deploy then moves all of it into the sale
+  contract in a second transaction the treasury signs — but it is the
+  destination of every forced revocation, so it should be a multisig too.
 - **All the keys are in one `.env` on one machine.** That is the demo half of
   this setup, and the exact distance between it and
   [08-OPERATING-POLICY.md](legal/08-OPERATING-POLICY.md) §3. Real 2-of-3 means
@@ -167,7 +197,7 @@ handover is what is actually enforced today.
 cd scripts
 npm run setup-multisig    # builds the account: 3 signers, med 2, master 0
 npm run deploy            # every admin call in it is a 2-of-3 transaction
-npm run governance-drill  # every claim above, against the live deployment
+npm run governance-drill  # the checks listed at the top, against the live deployment
 ```
 
 The drill's output names each property as it proves it, and fails loudly rather

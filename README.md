@@ -90,12 +90,15 @@ them in contracts rather than in an API.
 | ![Asset market](docs/screenshots/01-market.webp) | ![Secondary market](docs/screenshots/02-secondary-market.webp) |
 | **Asset market** — price, inventory and the purchase feed, each read from the sale contract at request time | **Secondary market** — the live order book out of the exchange contract, sellers and prices as they stand |
 | ![On-chain tab](docs/screenshots/03-asset-onchain.webp) | ![The anchored legal bundle](docs/screenshots/04-legal-anchor.webp) |
-| **On-chain** — every contract the page depends on, with the sha256 of the wasm it is running | **The anchor** — `terms()` read live: the issuing entity, the governing law, and the sha256 of the documents in [docs/legal/](docs/legal/) |
+| **On-chain** — every contract the page depends on, with the wasm sha256 the deployment record holds for it | **The anchor** — `terms()` read live: the issuing entity, the governing law, and the sha256 of the documents in [docs/legal/](docs/legal/) |
 | ![Portfolio](docs/screenshots/05-portfolio.webp) | ![Transaction history](docs/screenshots/06-transactions.webp) |
 | **Portfolio** — a real holder: 2 shares, 1 of them escrowed in an open order and earning nothing while listed, and a rent round already claimable without a second transaction | **History** — reconstructed from contract events through RPC, one tab per kind of event, one row per transaction, each linking to the ledger |
 
-The first four need no wallet at all: no session, nothing cached, everything on
-them came from Soroban RPC when the page loaded. The last two are the throwaway
+The first four need no wallet at all: no session, nothing cached, and the
+contract state on them came from Soroban RPC when the page loaded. The addresses
+and wasm hashes on the On-chain tab are the exception: they are the committed
+deployment record, which the page says, and which `verify-wasm` compares with
+the ledger. The last two are the throwaway
 testnet wallet from the walkthrough above, which registered, bought three shares
 from the primary sale, claimed a round, sold one back to the buyback pool and
 listed one on the exchange — all of it on-chain, all of it reachable from the
@@ -105,9 +108,10 @@ hashes in the screenshot.
 
 The six properties below are what a regulated issuer actually has to be able to
 demonstrate, and each one is a contract rule rather than an operating promise.
-`npm run compliance-drill` and `npm run governance-drill` exercise them against
-the live deployment and fail if any control lets a transaction through — or
-fails to release it again.
+`npm run compliance-drill` and `npm run governance-drill` exercise the controls
+among them — the one-time issuance, the halt, suspension, revocation,
+confiscation and the split between the keys — against the live deployment, and
+fail if any control lets a transaction through, or fails to release it again.
 
 **The supply is issued once.** `mint` runs exactly one time and cannot exceed the
 cap fixed at deployment. A building has the share count it has; a second
@@ -120,12 +124,14 @@ treasury, and funding the sale contract is a second transaction signed by the
 treasury key. The key that can issue cannot put the supply up for sale on its
 own, and whatever is not offered never reaches the sale contract's reach.
 
-**One transaction halts everything.** `compliance-registry.pause` stops minting,
-transfers, purchases, buybacks, listings and fills across all five contracts —
-none of which contain any pause logic of their own, because every write already
-asks the registry whether an address may hold shares. Rent already earned stays
-claimable throughout: halting an asset is not the same as withholding a holder's
-money.
+**One transaction stops every share moving.** `compliance-registry.pause` stops
+minting, transfers, burns, purchases, buybacks, listings, fills and the refund
+of a cancelled order across all five contracts — none of which contain any pause
+logic of their own, because every one of those asks the registry whether an
+address may hold shares. What does not ask carries on: rent is still deposited
+and claimed, because halting an asset is not the same as withholding a holder's
+money, and `revoke_shares` still works, because an incident is when a forced
+transfer is most likely to be needed.
 
 **Suspension, revocation and confiscation are three different things.** The KYC
 provider can `freeze` a verified investor (blocked, verification intact, rent
@@ -278,9 +284,11 @@ The operator's three money-adjacent powers are on that list because none of them
 can take anything: `deposit` moves XLM **into** the reward pool and that contract
 can only pay it out to a holder claiming; `close_order_by` returns escrow to its
 seller and nowhere else; `set_available` stops trade while `sell` and
-`close_order` stay open, so a closed market never traps a holder. `set_price` is
-admin-only for the mirror reason — a price of one stroop empties the inventory
-into whoever notices first.
+`close_order` stay open, so closing a market never traps a holder. (The
+deployment-wide halt is different: selling back and the refund of a cancelled
+order both move shares, so both stop while it is in force — as they do for a
+holder who is frozen or revoked.) `set_price` is admin-only for the mirror
+reason — a price of one stroop empties the inventory into whoever notices first.
 
 One entrypoint belongs to none of those columns: `rewards-distributor.sync`
 answers only to the share token, which calls it on every balance change. That
@@ -389,9 +397,14 @@ Sends an admin call signed by one of the three signers and shows the network
 refusing it with `txBadAuth`, then the same call with two signatures going
 through. Halts the deployment with the operator key, fails to lift the halt with
 it, lifts it with the admin quorum. Tries to reprice, withdraw, confiscate and
-self-promote from the hot key, and fails at all four. Replaces a contract's code
-and reads its roles, provider and participant list back unchanged. You can also
-just look at the
+self-promote from the hot key, and fails at all four. Sends `upgrade` to the
+registry with one signature (refused) and with two, re-pointing it at the wasm
+hash it is already running — it stops if the deployment record disagrees with
+the ledger — and reads its roles, provider and participant list back unchanged.
+That proves who can reach `upgrade` and that storage survives the call; it does
+not install different code. Replacing the code is `npm run upgrade`, which is how
+the 0.2.0 release replaced all five contracts in place — the transactions are
+linked in [docs/WHY-STELLAR.md](docs/WHY-STELLAR.md). You can also just look at the
 [admin account](https://stellar.expert/explorer/testnet/account/GDGDXKNKTBLG7Q6AXIVPXY7VAUB4BQDLQS7CPBKDRPJPDWFMQPD43B4D)
 — three signers of weight 1, medium threshold 2, master key weight 0.
 
@@ -430,13 +443,15 @@ was in force the day they bought.
 | --- | --- |
 | Node | 24.18+ |
 | Rust | 1.100.1 with the `wasm32v1-none` target, pinned in `contracts/rust-toolchain.toml` |
-| Stellar CLI | 30.0.1 or newer in the 30 series, required by soroban-sdk 30 |
+| Stellar CLI | 30.0.1 exactly, to reproduce the published wasm hashes — the version CI pins. A newer 30.x also builds against soroban-sdk 30, but is not guaranteed to produce the same bytes |
 | Wallet | [Freighter](https://freighter.app) on testnet |
 
-Deploying your own set of contracts is optional and needs a funded testnet key:
+Deploying your own set of contracts is optional and needs nothing but friendbot:
+`setup-multisig` generates every key left blank in `.env` and funds each account
+that has to exist.
 
 ```bash
-cp .env.example .env       # DEPLOYER_* and TREASURY_* at minimum
+cp .env.example .env       # nothing to fill in: blanks are generated in the next step
 cd scripts
 npm run setup-multisig     # generate any missing keys, build the 2-of-3 admin account
 npm run deploy             # build, deploy 5 contracts, issue into custody, fund the sale
@@ -470,14 +485,18 @@ npm run admin -- set-terms         # re-anchor docs/legal/03-06 after an amendme
 tree, so what reaches the ledger is what a reader can check out, not a value
 somebody typed.
 
-Checks:
+Checks, from the repository root:
 
 ```bash
-cd contracts && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings
-npm run test:contracts          # 171 tests, both registry variants
+(cd contracts && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings)
+npm run test:contracts          # 171 test functions; cargo reports more, see below
 npx biome ci . && npm test --workspaces --if-present
 npm run build --workspace web
 ```
+
+`test:contracts` runs the workspace, then the registry's suite a second time
+with the `demo` feature, so the totals cargo prints add up to more than the 171
+`#[test]` functions in the source.
 
 ## Documentation
 
@@ -498,7 +517,7 @@ npm run build --workspace web
 ## Repository layout
 
 ```
-contracts/             Soroban contracts (Rust), 171 tests
+contracts/             Soroban contracts (Rust), 171 test functions
   access/                the admin, operator, upgrade and TTL rules all five share
   interfaces/            the typed interfaces the contracts call each other through
   compliance-registry/   who may hold shares, one instance for the whole platform
@@ -519,7 +538,7 @@ docs/                  architecture, fee measurement, KYC, governance, legal str
 | Script | Where | What |
 | --- | --- | --- |
 | `npm run setup-multisig` | `scripts/` | Build the 2-of-3 admin account: three signers, medium threshold 2, master key weight 0 |
-| `npm run deploy` | `scripts/` | Build, deploy all five contracts, issue the shares, seed the demo state |
+| `npm run deploy` | `scripts/` | Build, deploy all five contracts, issue the shares into the treasury, fund and open the sale, seed the buyback pool |
 | `npm run redeploy` | `scripts/` | Restore everything after a testnet reset: re-fund, rebuild the multisig, deploy |
 | `npm run upgrade` | `scripts/` | Replace the code of live contracts in place, 2-of-3, keeping their addresses and state |
 | `npm run admin -- <cmd>` | `scripts/` | The admin calls, signed by a quorum: `resume`, `set-price`, `withdraw-buyback`, `set-operator`, `transfer-admin`, `cancel-transfer`, `set-rewards-hook`, `set-terms` |
@@ -554,9 +573,14 @@ reason.
 
 No seed is put on a command line: the scripts sign with the SDK, and where the
 Stellar CLI has to sign (uploading and deploying wasm) the key reaches it
-through the child process environment. Each script loads only the keys it
-needs. That is still keys in a file on a workstation, which is acceptable for
-testnet; a mainnet deployment signs from hardware. CI holds no secrets and
+through the child process environment. Only some scripts can run from a `.env`
+that holds less than the whole set: `admin` needs only `ADMIN_PUBLIC` and two
+signer secrets, `deposit-round` only the operator key, `smoke-buy` only the
+optional operator and provider keys, and `verify-wasm` and `bindings` none.
+`deploy`, `upgrade`, `redeploy`, `seed-demo` and both drills load and check every
+key in the file, and `setup-multisig` is what writes them. That is still keys in
+a file on a workstation, which is acceptable for testnet; a mainnet deployment
+signs from hardware. CI holds no secrets and
 sends no transaction — see
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 

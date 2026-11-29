@@ -63,12 +63,13 @@ one names the contract mechanism that executes it:
 | Only verified non-U.S. persons hold or receive units | OA §4, Platform Terms | `compliance-registry`, checked on both sides of every movement |
 | Reg S stop-transfer on resales | OA §4.3 | the same registry gate — an unverified transferee cannot settle |
 | Fixed capital: 1,000 units, never recalculated | OA §2 | one-shot `mint` with an immutable cap |
-| Unsold units sit with the sponsor, carrying nothing | OA §2.3 | treasury custody; unsold inventory in the sale contract |
+| Unsold units sit with the sponsor, carrying nothing | OA §2.3 | unsold inventory sits in the sale contract, whose share of each round no one can claim; units held in the treasury itself would earn like any holder's, so "carrying nothing" there is procedure |
 | Distributions pro rata, post-tax | OA §5 | `rewards-distributor` — deposits leave only through holder claims |
 | Forced transfer on court order, probate, lost keys | OA §7.2 | `revoke_shares`, destination fixed at deployment |
 | Suspension on a sanctions or compliance event | OA §4.4 | `freeze` / `unfreeze` by the KYC provider key |
 | Incident halt, without touching earned income | Policy §5 | registry `pause`; `claim` deliberately stays open |
-| Primary sale and buyback at published prices | OA §6 | `asset-sale`, slippage-bounded |
+| Primary sale at the published price | Platform Terms §4 | `asset-sale.buy`, bounded by the buyer's `max_cost`. The proceeds go to the treasury in the same call: the escrow until Final Closing in OA §6 is not on-chain (see below) |
+| Buyback at a fixed discount to the primary price | OA §5.3 | `asset-sale.sell`, discount fixed at deployment with no setter, bounded by the seller's `min_payout` |
 | Member-to-member trading inside a band | OA §4.5, Platform Terms | `asset-exchange` escrow, price band, commission |
 | The documents themselves, tamper-evident | OA §10 | `set_terms` — URI plus sha256 on the ledger |
 | Code changes carry a quorum | OA §7.4 | `upgrade`, admin-only, storage untouched — the audit and the notice around it are procedure |

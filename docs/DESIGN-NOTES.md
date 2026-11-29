@@ -119,9 +119,12 @@ that means two people and two machines. See [GOVERNANCE.md](GOVERNANCE.md).
 Three of them are worth naming because they look alarming until their bounds
 are stated:
 
-- `pause` on the registry halts every movement of shares across all five
-  contracts at once. It does not stop `claim`: freezing rent a holder has
-  already earned would be confiscation rather than incident response.
+- `pause` on the registry halts every movement of shares that asks it -
+  minting, transfers, burns, purchases, buybacks, listings, fills and the
+  refund of a cancelled order - across all five contracts at once. It does not
+  stop `deposit` or `claim`: freezing rent a holder has already earned would be
+  confiscation rather than incident response. Nor does it stop `revoke_shares`,
+  which skips the registry on purpose.
 - `freeze` on the registry suspends one investor without withdrawing their
   verification. Their shares stop moving in either direction and their rent
   keeps accruing; it is paid in full when the suspension is lifted. This one
@@ -139,8 +142,10 @@ are stated:
 fails if any of them lets its transaction through, or fails to release.
 
 **Upgrades have no timelock.** `upgrade` exists on all five contracts behind
-the 2-of-3 admin, and `npm run governance-drill` replaces a contract's code on
-testnet and reads its state back afterwards. What it does not have is a delay
+the 2-of-3 admin. `npm run upgrade` is what replaces the code in place - the
+0.2.0 release replaced all five that way, with the state intact - and
+`npm run governance-drill` checks on testnet that only a quorum reaches the
+entrypoint and that the state survives a call to it. What it does not have is a delay
 between announcing a new wasm hash and applying it, which is what would let
 holders exit ahead of a change they dislike. The reason is worth stating rather
 than hiding: a timelock only means something if the delay itself cannot be
@@ -194,11 +199,15 @@ the company is a specimen and `is_real_asset` is `false`, on-chain.
 **"How would you upgrade a contract that holds investor assets?"**
 `upgrade(new_wasm_hash)` on all five, behind the 2-of-3 admin account, using
 Soroban's `update_current_contract_wasm`. Storage survives it; a change to the
-shape of stored data needs a migration call afterwards.
-`npm run governance-drill` does exactly that against the live deployment - one
-signature refused, two accepted, and the registry's roles, provider and
-participant list all read back unchanged. What is still missing is the timelock,
-and why is above under "Upgrades have no timelock".
+shape of stored data needs a migration call afterwards. `npm run upgrade` does
+it for real: the 0.2.0 release replaced all five contracts on the live
+deployment, every balance, order and role intact ([the
+transactions](WHY-STELLAR.md)). `npm run governance-drill` checks the
+authorization on every run without changing the code - it re-points the
+registry at the hash it already runs, one signature refused, two accepted, and
+the registry's roles, provider and participant list all read back unchanged.
+What is still missing is the timelock, and why is above under "Upgrades have no
+timelock".
 
 **"Who decides the price, and what stops the admin from manipulating it?"**
 The admin sets the primary price; the secondary market clamps listings to an
@@ -224,7 +233,8 @@ One operator signature: halt the deployment, open and close the primary sale and
 the secondary market, force-close a stale order, deposit income. None of those
 can take anything - the escrow of a force-closed order goes back to its seller,
 a deposit moves money inward, and a closed market still lets holders sell back
-and cancel.
+and cancel. (The deployment-wide halt stops those two as well, since both move
+shares; it takes the admin quorum to lift it.)
 
 It **cannot** cancel a holder's claim, take escrowed shares out of an order,
 issue more shares than the asset has or issue twice, choose where a confiscation
@@ -285,11 +295,13 @@ and the discipline is off-chain, whereas this contract has **no withdrawal
 entrypoint at all**. Deposited rent leaves only through a holder's `claim`.
 
 **"Is there really no backend?"**
-No server, no database, no indexer, no API key. The frontend talks to a public
-Soroban RPC endpoint and nothing else. That is a genuine constraint rather than
-only a boast: the activity feed shows roughly the last 24 hours, because that is
-what public RPC retains and nothing else is remembering. The app says so on
-screen rather than hiding it.
+No server, no database, no indexer, no API key. The frontend reads contract
+state from a public Soroban RPC endpoint, the wallet's XLM balance from Horizon,
+and funds a test account through friendbot - public services all three, and
+nothing else. That is a genuine constraint rather than only a boast: the
+activity feed shows roughly the last 24 hours, because that is how far back the
+app scans RPC's events in a browser (public RPC keeps about a week), and nothing
+else is remembering them. The app says so on screen rather than hiding it.
 
 Production is not backend-free and we do not claim it should be. It adds a KYC
 provider, an indexer, a document store and fiat ramps, none of which gains
@@ -297,14 +309,17 @@ authority over the contracts. [ARCHITECTURE.md](ARCHITECTURE.md) sets out which
 half is which.
 
 **"There is no pause in four of these contracts. What happens in an incident?"**
-There is one, and it is in the fifth. Every write anywhere in the platform ends
-up asking `compliance-registry` whether an address may hold shares - the token
-asks on both sides of every movement, and the sale and exchange ask first for a
-better error message. So `pause` on the registry stops minting, transfers,
-purchases, buybacks, listings and fills in one transaction, with no pause code
-in the other four contracts and no extra fee, because that call was already
-happening. The drill proves it by halting the deployment and watching a purchase
-and a listing both fail. Same mechanism, same reason, as the freeze list.
+There is one, and it is in the fifth. Every movement of shares anywhere in the
+platform ends up asking `compliance-registry` whether an address may hold
+shares - the token asks on both sides of every movement, and the sale and
+exchange ask first for a better error message. So `pause` on the registry stops
+minting, transfers, burns, purchases, buybacks, listings, fills and the refund
+of a cancelled order in one transaction, with no pause code in the other four
+contracts and no extra fee, because that call was already happening. What does
+not ask is not stopped: rent deposits and claims move XLM, not shares, and
+`revoke_shares` skips the registry on purpose. The drill proves the halt by
+watching a purchase and a listing both fail. Same mechanism, same reason, as
+the freeze list.
 
 **"Why five contracts instead of one?"**
 So each owns exactly one thing and can be reasoned about alone: the registry

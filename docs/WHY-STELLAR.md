@@ -70,9 +70,9 @@ every role read back unchanged afterwards.
 
 Halting an entire asset costs a hundredth of a cent and one transaction,
 because the contracts that stop are not the contract being called.
-`npm run compliance-drill` and `npm run governance-drill` produce that table and
-assert every one of those controls actually blocks what it should and releases
-it again.
+`npm run compliance-drill` and `npm run governance-drill` produce every row of
+that table but the last, which is `npm run upgrade`, and assert every one of
+those controls actually blocks what it should and releases it again.
 
 **Multisig is not a cost centre here.** Halting with one hot signature cost
 0.0003557 XLM; lifting the halt with two of three cold ones cost 0.0003519 -
@@ -217,6 +217,11 @@ them already refreshed and pay nothing for it.
 | `swap_order` | 0.1259003 | 0.1257751 |
 | `close_order` | 0.0019883 | 0.0019883 |
 | **total** | **0.8270658** | **0.4814804** |
+
+The totals are of the whole run, which also admits its two buyers. Those two
+calls, `register` and `register_verified`, are not rows above; they make up the
+rest of each total, 0.0678993 XLM together on the first run and 0.0678653 on
+the next.
 
 The second run is straight back in the band. Since 0.2.0 the contracts top an
 entry up only once it has run down by a day, so within a day of activity the

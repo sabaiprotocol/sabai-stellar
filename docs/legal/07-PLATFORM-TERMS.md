@@ -36,10 +36,11 @@ only to and from verified addresses, on both sides of every movement.
 agreement at the published price, with proceeds escrowed until that
 company's Final Closing.
 
-**Secondary.** The internal peer-to-peer market opens on completion of an
-asset's primary sale. Listings execute within the published price band;
-settlement is atomic against escrowed units; the platform charges the
-commission published per market, deducted at fill.
+**Secondary.** The internal peer-to-peer market is open to verified holders
+from the moment an asset's units are issued, alongside its primary sale, and
+the Operator may close and reopen it. Listings execute within the published
+price band; settlement is atomic against escrowed units; the platform charges
+the commission published per market, deducted at fill.
 
 **Buyback.** Where an issuer funds a standing buyback, holders may sell back
 at the published discount to the primary price.
