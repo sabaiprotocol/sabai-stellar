@@ -1,9 +1,11 @@
 /**
- * Amounts: XLM typed on a command line, stroops printed back, and share counts.
+ * Amounts: XLM typed on a command line, stroops printed back, share counts,
+ * and how `seed-demo` splits a number of shares across its wallets.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { formatXlm, parseCount, parseXlm, STROOPS_PER_XLM } from '../lib.ts';
+import { planFor } from '../seed-demo.ts';
 
 describe('parseXlm', () => {
   it('reads whole and fractional XLM exactly, in stroops', () => {
@@ -63,5 +65,40 @@ describe('parseCount', () => {
       assert.throws(() => parseCount('seed-demo', raw, 0n, 10n), /seed-demo needs a whole number/);
     }
     assert.throws(() => parseCount('seed-demo', '11', 0n, 10n), /between 0 and 10/);
+  });
+});
+
+describe('planFor (seed-demo)', () => {
+  const sum = (plan: bigint[]): bigint => plan.reduce((a, b) => a + b, 0n);
+
+  it('buys exactly the shares asked for, with every wallet holding one to eighty', () => {
+    for (let wanted = 1n; wanted <= 1000n; wanted++) {
+      const plan = planFor(wanted);
+      assert.equal(sum(plan), wanted, `wanted ${wanted}`);
+      for (const shares of plan) assert.ok(shares >= 1n && shares <= 80n, `wanted ${wanted}`);
+      assert.ok(plan.length <= 14, `wanted ${wanted}`);
+    }
+  });
+
+  it('uses fewer wallets than the shape when there are fewer shares than wallets', () => {
+    assert.deepEqual(planFor(5n), [1n, 1n, 1n, 1n, 1n]);
+  });
+
+  it('keeps the shape: the largest holders stay the largest', () => {
+    const plan = planFor(680n);
+    assert.equal(plan.length, 14);
+    assert.equal(plan[0], 80n);
+    assert.ok((plan[0] ?? 0n) >= (plan[13] ?? 0n));
+  });
+
+  it('stops at what the wallets can afford rather than overfill one', () => {
+    const plan = planFor(5000n);
+    assert.equal(sum(plan), 14n * 80n);
+    assert.ok(plan.every((shares) => shares === 80n));
+  });
+
+  it('plans nothing for nothing', () => {
+    assert.deepEqual(planFor(0n), []);
+    assert.deepEqual(planFor(-3n), []);
   });
 });

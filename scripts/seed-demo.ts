@@ -96,24 +96,32 @@ interface Holder {
   shares: bigint;
 }
 
+const sum = (values: bigint[]): bigint => values.reduce((a, b) => a + b, 0n);
+
 /**
- * How many shares each new wallet buys, scaled so the total lands on `wanted`.
+ * How many shares each new wallet buys, so that together they buy `wanted`.
  *
- * The shape is preserved rather than the amounts: scaling every entry by the
- * same factor keeps the distribution recognisable at any target, and the
- * remainder goes to the largest position so the total is exact.
+ * The shape is preserved rather than the amounts: every weight is scaled by
+ * the same factor, so the distribution stays recognisable at any target. The
+ * rounding remainder is handed out one share at a time, largest holder first,
+ * and no wallet gets more than `MAX_SHARES_PER_WALLET`. Every wallet buys at
+ * least one share, so a target smaller than the number of wallets uses fewer
+ * wallets rather than overshooting it. The total is exactly `wanted`, unless
+ * that is more than every wallet together can afford, in which case the plan
+ * stops there and the rest stays in the sale.
  */
-function planFor(wanted: bigint): bigint[] {
-  const shapeTotal = HOLDER_SHAPE.reduce((a, b) => a + b, 0n);
+export function planFor(wanted: bigint): bigint[] {
   if (wanted <= 0n) return [];
-  const scaled = HOLDER_SHAPE.map((w) => {
-    const n = (w * wanted) / shapeTotal;
+  if (wanted < BigInt(HOLDER_SHAPE.length)) {
+    return Array.from({ length: Number(wanted) }, () => 1n);
+  }
+  const shapeTotal = sum(HOLDER_SHAPE);
+  const scaled = HOLDER_SHAPE.map((weight) => {
+    const n = (weight * wanted) / shapeTotal;
     return n < 1n ? 1n : n > MAX_SHARES_PER_WALLET ? MAX_SHARES_PER_WALLET : n;
   });
-  // Hand the rounding remainder out one share at a time, largest first, so no
-  // single wallet is pushed past what friendbot can fund.
-  let short = wanted - scaled.reduce((a, b) => a + b, 0n);
-  for (let pass = 0; short > 0n && pass < 100; pass++) {
+  let short = wanted - sum(scaled);
+  while (short > 0n && scaled.some((n) => n < MAX_SHARES_PER_WALLET)) {
     for (let i = 0; i < scaled.length && short > 0n; i++) {
       if (scaled[i] < MAX_SHARES_PER_WALLET) {
         scaled[i] += 1n;
@@ -121,15 +129,17 @@ function planFor(wanted: bigint): bigint[] {
       }
     }
   }
-  // And take any excess back off the smallest, so a tiny target does not
-  // produce a wallet holding zero.
-  let over = scaled.reduce((a, b) => a + b, 0n) - wanted;
+  // Raising the smallest weights to one share can overshoot; take the excess
+  // back from the smallest positions, never below one share. With at least as
+  // many shares as wallets this always comes out exact.
+  let over = sum(scaled) - wanted;
   for (let i = scaled.length - 1; over > 0n && i >= 0; i--) {
-    const take = scaled[i] - 1n < over ? scaled[i] - 1n : over;
+    const spare = scaled[i] - 1n;
+    const take = spare < over ? spare : over;
     scaled[i] -= take;
     over -= take;
   }
-  return scaled.filter((n) => n > 0n);
+  return scaled;
 }
 
 const WALLETS_FILE = join(ROOT, 'deployments', 'demo-wallets.json');
@@ -449,4 +459,5 @@ async function main(): Promise<void> {
   console.log('\nRecord the demo soon: the activity feed only reaches as far back as RPC keeps.');
 }
 
-runScript(main);
+// Run only as a script: the tests import planFor from here.
+if (process.argv[1]?.endsWith('seed-demo.ts')) runScript(main);
