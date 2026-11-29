@@ -16,10 +16,15 @@
 //!   asset-exchange ─┼──> compliance-registry   (allowed)
 //!   share-token ────┘
 //!   rewards-distributor ──> compliance-registry (frozen)
+//!   share-token ──> rewards-distributor         (sync, on every balance change)
+//!   rewards-distributor ──> share-token         (balance, rewards_hook)
 //! ```
 //!
-//! No arrow points back at the contract it starts from, which is what the host
-//! requires: a contract cannot be re-entered inside one call stack.
+//! The last two lines are the only pair that points both ways, and the host
+//! forbids re-entering a contract inside one call stack. So the two never
+//! overlap: `sync` is handed the balances rather than reading them back, and
+//! the distributor only calls the token from entrypoints the token does not
+//! call.
 #![no_std]
 
 use soroban_sdk::{contractclient, Address, Env};
@@ -33,4 +38,23 @@ pub trait Registry {
 
     /// Is this address suspended? Unlike `allowed`, not affected by the halt.
     fn frozen(env: Env, addr: Address) -> bool;
+}
+
+/// What the share token tells the rewards distributor.
+#[contractclient(name = "BalanceHookClient")]
+pub trait BalanceHook {
+    /// `holder`'s balance has changed from `before` to `after`.
+    ///
+    /// Called by the token for each side of every movement of shares, in the
+    /// transaction that moves them. The implementation must authenticate the
+    /// caller as the token - anyone else able to call this could rewrite a
+    /// holder's position - and must not call the token back.
+    fn sync(env: Env, holder: Address, before: i128, after: i128);
+}
+
+/// What the rewards distributor asks the share token, beyond SEP-41.
+#[contractclient(name = "HookedTokenClient")]
+pub trait HookedToken {
+    /// The contract told about every balance change, once one is connected.
+    fn rewards_hook(env: Env) -> Option<Address>;
 }

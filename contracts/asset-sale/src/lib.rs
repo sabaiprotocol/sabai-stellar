@@ -15,8 +15,7 @@ pub use errors::Error;
 use sabai_access as access;
 use sabai_interfaces::RegistryClient;
 use soroban_sdk::{
-    contract, contractimpl, contracttype, panic_with_error, token, vec, Address, BytesN, Env,
-    IntoVal, Symbol,
+    contract, contractimpl, contracttype, panic_with_error, token, Address, BytesN, Env,
 };
 
 /// Ceiling on the buyback discount, so the parameter cannot be used to
@@ -42,14 +41,6 @@ pub enum DataKey {
     FeeTo,
     /// That cut, in basis points of the purchase price.
     CommissionBps,
-    /// Rewards distributor to settle a buyer against, when one is configured.
-    ///
-    /// Optional, and added after this contract was first deployed: an upgrade
-    /// does not re-run the constructor, so it is written by `set_rewards`
-    /// rather than passed in. Unset means `buy` behaves exactly as it did
-    /// before, which is what makes the upgrade and the setter two safe
-    /// transactions instead of one atomic one.
-    Rewards,
 }
 
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataKey) -> T {
@@ -62,36 +53,6 @@ fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataK
 /// The share token asks the same registry on every transfer, so this check is
 /// not what makes the gate binding - it is what makes a rejected purchase
 /// report `NotWhitelisted` instead of failing deeper in the token.
-/// Bring a holder's rewards position up to date in the same transaction that
-/// moved shares to them.
-///
-/// The distributor has no transfer hook into the token, so shares that arrive
-/// somewhere new earn nothing until an address is settled. Leaving that to the
-/// holder means a second signature for bookkeeping they have no reason to know
-/// about, and silently no income until they work it out.
-///
-/// `settle` moves no money and takes no authorization - it can only move
-/// rewards from "accruing" to "banked" for the address named - so calling it on
-/// a buyer's behalf can only ever help them.
-///
-/// Not a re-entrant call: the token's own `transfer` has already returned by
-/// the time this runs, so the token is not on the stack when the distributor
-/// reads a balance back out of it.
-fn settle_rewards(env: &Env, holder: &Address) {
-    let Some(rewards) = env
-        .storage()
-        .instance()
-        .get::<DataKey, Address>(&DataKey::Rewards)
-    else {
-        return;
-    };
-    env.invoke_contract::<()>(
-        &rewards,
-        &Symbol::new(env, "settle"),
-        vec![env, holder.into_val(env)],
-    );
-}
-
 fn require_whitelisted(env: &Env, addr: &Address) {
     let registry: Address = get(env, &DataKey::Registry);
     if !RegistryClient::new(env, &registry).allowed(addr) {
@@ -225,7 +186,6 @@ impl AssetSale {
             &buyer,
             &amount,
         );
-        settle_rewards(&env, &buyer);
         access::extend_instance_ttl(&env);
 
         events::Buy {
@@ -351,25 +311,6 @@ impl AssetSale {
         env.storage().instance().set(&DataKey::Price, &price);
         access::extend_instance_ttl(&env);
         events::PriceChanged { old, new: price }.publish(&env);
-    }
-
-    /// Point this sale at the rewards distributor so buyers are settled by
-    /// their purchase. Admin only.
-    ///
-    /// Admin rather than operator because a wrong address here fails every
-    /// `buy` until it is corrected - it cannot misdirect money, but it can stop
-    /// the sale, and stopping the sale is `set_available`'s job with its own
-    /// event.
-    pub fn set_rewards(env: Env, rewards: Address) {
-        access::require_admin(&env);
-        env.storage().instance().set(&DataKey::Rewards, &rewards);
-        access::extend_instance_ttl(&env);
-        events::RewardsSet { rewards }.publish(&env);
-    }
-
-    /// The distributor buyers are settled against, or `None` while unset.
-    pub fn rewards(env: Env) -> Option<Address> {
-        env.storage().instance().get(&DataKey::Rewards)
     }
 
     /// Enable or disable new purchases. Admin or operator. Does not affect

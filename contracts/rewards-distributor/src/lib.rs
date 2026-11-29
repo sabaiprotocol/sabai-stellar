@@ -1,48 +1,53 @@
-//! Pro-rata XLM reward distribution to share holders.
+//! Pro-rata distribution of income to share holders.
 //!
 //! Rent income becomes reward rounds that holders claim, the flow Sabai runs
 //! in production on Polygon. The issuer deposits a round in the payment token;
 //! every holder can then claim their slice of the rounds distributed *while
 //! they held the shares*.
 //!
-//! ## Why this is not the textbook accumulator
+//! ## How a position stays right
 //!
-//! The classic pattern stores one `debt` per address and computes
-//! `balance * acc_per_share - debt`. It relies on the token calling back into
-//! the distributor on every transfer so that `debt` follows the shares. This
-//! token has no such hook, and Soroban would not allow one here anyway: the
-//! distributor reads `share_token.balance()`, so a token -> distributor ->
-//! token call chain would re-enter the token inside one call stack.
+//! The accounting is the usual accumulator: `AccPerShare` only ever grows, and
+//! a holder is owed `balance * (acc_now - acc_at_last_stamp)`. That is sound
+//! only if a holder's position is re-stamped every time their balance changes.
+//! Otherwise the same shares can be counted at two addresses for one round.
 //!
-//! Without the hook, a bare `debt` is unsound. A holder could claim, move the
-//! shares to a fresh address whose `debt` is still zero, and claim the whole
-//! accumulator again on the same shares.
+//! The share token guarantees it. Every path that writes a balance calls
+//! `sync` here with the balance before and after, and this contract accepts
+//! `sync` from the token alone. So for every holder
 //!
-//! So a position is recorded as a pair instead:
+//!   Settled(u) = { balance: what u holds now, acc: the level when that began }
+//!   pending(u) = Owed(u) + balance * (acc_now - acc) / SCALE
 //!
-//!   Settled(u) = { balance: b, acc: a }   the balance u held, and the
-//!                                         accumulator level, at the last settle
+//! and three things follow with no call from the holder: shares earn from the
+//! ledger they arrive, they stop earning the ledger they leave, and what was
+//! earned in between stays banked for whoever earned it.
 //!
-//!   earning(u) = min(balance_now(u), b)   shares that arrived since the last
-//!                                         settle earn nothing until settled
-//!   pending(u) = Owed(u) + earning(u) * (acc_now - a) / SCALE
+//! The balances are passed to `sync` rather than read back, because reading
+//! would call the token while it is still on the stack and the host forbids
+//! re-entering a contract. For the same reason the token is only *read* from
+//! `claim`, `settle` and the views, none of which the token ever calls.
 //!
-//! `min` is what makes it sound in both directions. Shares that arrive at a
-//! new address earn nothing there until someone settles it, at which point the
-//! accumulator level is stamped to *now*, so they never inherit history. And
-//! shares that leave stop earning immediately, because `balance_now` falls.
+//! `deposit` refuses a round until the token names this contract as its hook,
+//! and the token's hook is set once. Together those mean every round ever
+//! taken was divided among positions the token was keeping in step.
 //!
-//! The same rule gives the correct answer to the question the old code got
-//! wrong: an investor who buys after a round is not credited for it.
+//! ## Positions from before the connection
 //!
-//! `settle` is permissionless and moves no money, so anyone can bring an
-//! address up to date; `claim` settles first and then pays.
+//! A deployment upgraded in place carries positions written when this
+//! contract only learned of a balance from `settle`. Accrual therefore counts
+//! `min(balance held, balance on record)`: for a position kept in step the two
+//! are equal, and for an older one the smaller figure can only under-count.
+//! `settle` remains, permissionless, to bring such an address up to date; for
+//! any other address it changes nothing.
 //!
-//! Solvency rests on `total_shares` bounding the supply. `share-token` is
-//! deployed with a supply cap equal to it and issues exactly once, so
-//! `sum(earning) <= total_supply <= total_shares` at every round and payouts
-//! can never exceed deposits. `pool` and `outstanding` let anyone check the
-//! consequence of that on-chain instead of taking it on trust.
+//! ## Solvency
+//!
+//! `total_shares` bounds the supply: `share-token` is deployed with a cap
+//! equal to it and issues exactly once, so positions never add up to more than
+//! a round was divided by, and payouts cannot exceed deposits. `pool` and
+//! `outstanding` let anyone check the consequence of that on-chain instead of
+//! taking it on trust.
 #![no_std]
 
 mod errors;
@@ -51,7 +56,7 @@ mod events;
 pub use errors::Error;
 
 use sabai_access as access;
-use sabai_interfaces::RegistryClient;
+use sabai_interfaces::{BalanceHook, HookedTokenClient, RegistryClient};
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, token, Address, BytesN, Env,
 };
@@ -139,37 +144,57 @@ fn require_not_frozen(env: &Env, user: &Address) {
     }
 }
 
-/// Rewards accrued to `user` since their last settle, plus whatever a previous
-/// settle already banked.
-fn pending(env: &Env, user: &Address) -> i128 {
-    let position = read_position(env, user);
-    let balance = share_balance(env, user);
-    let earning = if balance < position.balance {
-        balance
-    } else {
-        position.balance
-    };
+/// What `user` has earned since their position was last stamped, given the
+/// balance they held over that stretch.
+///
+/// `min` is the guard: only shares that were both on record and actually held
+/// count. For a position the token keeps in step the two are equal and this is
+/// the exact figure; for one it does not - an address from before the token
+/// was connected - it can only under-count.
+fn accrued(env: &Env, position: &Position, held: i128) -> i128 {
+    let earning = held.min(position.balance);
     let acc: i128 = get(env, &DataKey::AccPerShare);
-    let accrued = earning
+    earning
         .checked_mul(acc - position.acc)
         .map(|v| v / SCALE)
-        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
-    persistent_get_or_zero(env, &DataKey::Owed(user.clone())) + accrued
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
 }
 
-/// Bank everything accrued so far and re-stamp the position to right now.
-fn settle_position(env: &Env, user: &Address) -> i128 {
-    let owed = pending(env, user);
-    persistent_set(env, &DataKey::Owed(user.clone()), &owed);
+/// Rewards `user` could claim right now: what earlier stamps banked, plus
+/// what has accrued since the last one.
+fn pending(env: &Env, user: &Address) -> i128 {
+    let position = read_position(env, user);
+    persistent_get_or_zero(env, &DataKey::Owed(user.clone()))
+        + accrued(env, &position, share_balance(env, user))
+}
+
+/// Bank what `user` earned while holding `before` shares, then record that
+/// they hold `after` from this accumulator level on. Returns the banked total.
+///
+/// The one place a position is written, so the token's hook and a holder's own
+/// claim cannot disagree about how it is done.
+fn stamp(env: &Env, user: &Address, before: i128, after: i128) -> i128 {
+    let position = read_position(env, user);
+    let owed_key = DataKey::Owed(user.clone());
+    let owed = persistent_get_or_zero(env, &owed_key) + accrued(env, &position, before);
+    persistent_set(env, &owed_key, &owed);
     write_position(
         env,
         user,
         &Position {
-            balance: share_balance(env, user),
+            balance: after,
             acc: get(env, &DataKey::AccPerShare),
         },
     );
     owed
+}
+
+/// Stamp a position against the balance the token reports. Only reachable
+/// from entrypoints the token does not call, so the token is never on the
+/// stack when its balance is read.
+fn settle_position(env: &Env, user: &Address) -> i128 {
+    let balance = share_balance(env, user);
+    stamp(env, user, balance, balance)
 }
 
 #[contract]
@@ -229,6 +254,16 @@ impl RewardsDistributor {
         if amount <= 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
+        // A round is divided among positions, and positions are only right if
+        // the token reports every movement of shares here. Until it does,
+        // taking a round would be promising money against a register this
+        // contract cannot see.
+        let share_token: Address = get(&env, &DataKey::ShareToken);
+        if HookedTokenClient::new(&env, &share_token).rewards_hook()
+            != Some(env.current_contract_address())
+        {
+            panic_with_error!(&env, Error::HookNotWired);
+        }
 
         let payment_token: Address = get(&env, &DataKey::PaymentToken);
         token::Client::new(&env, &payment_token).transfer(
@@ -259,8 +294,11 @@ impl RewardsDistributor {
     /// Bring an address up to date without paying anything out. Permissionless
     /// and free of authorization on purpose: it can only ever move rewards
     /// from "accruing" to "banked" for the address named, so anyone may run it
-    /// for anyone, and a wallet that just bought shares needs it before those
-    /// shares start earning.
+    /// for anyone.
+    ///
+    /// The token's hook already does this on every movement of shares, so for
+    /// a position it keeps in step this changes nothing. It is here for an
+    /// address whose position predates the connection.
     pub fn settle(env: Env, user: Address) {
         let owed = settle_position(&env, &user);
         let earning = read_position(&env, &user).balance;
@@ -356,9 +394,9 @@ impl RewardsDistributor {
         claimed + pending(&env, &user)
     }
 
-    /// The holder's position as of their last settle. `balance` is how many
-    /// shares are currently earning; a wallet showing fewer here than it holds
-    /// needs `settle`.
+    /// The holder's position as last stamped. `balance` is how many shares
+    /// are earning for them. It equals what they hold, except for an address
+    /// from before the token was connected, which `settle` brings up to date.
     pub fn position(env: Env, user: Address) -> Position {
         read_position(&env, &user)
     }
@@ -415,6 +453,30 @@ impl RewardsDistributor {
 
     pub fn total_shares(env: Env) -> i128 {
         get(&env, &DataKey::TotalShares)
+    }
+}
+
+/// The share token reporting a balance change. See `sabai_interfaces`.
+#[contractimpl]
+impl BalanceHook for RewardsDistributor {
+    /// Bank what `holder` earned on the shares they held, then start counting
+    /// against the new balance. Callable by the share token and nobody else.
+    ///
+    /// This is what keeps every position equal to the balance it describes.
+    /// Shares earn for whoever holds them from the ledger they arrive, stop
+    /// the ledger they leave, and what was earned in between stays banked for
+    /// the holder who earned it - none of which the holder has to ask for.
+    ///
+    /// No event: the token's own `Transfer`, `Mint` or `Burn` in the same
+    /// transaction already says what moved, and an indexer can rebuild every
+    /// position from those.
+    fn sync(env: Env, holder: Address, before: i128, after: i128) {
+        // The token is the direct caller, which is all its authorization
+        // takes. Anyone else would need the token's own signature.
+        let share_token: Address = get(&env, &DataKey::ShareToken);
+        share_token.require_auth();
+        stamp(&env, &holder, before, after);
+        access::extend_instance_ttl(&env);
     }
 }
 

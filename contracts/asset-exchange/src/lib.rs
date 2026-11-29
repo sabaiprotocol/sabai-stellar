@@ -20,8 +20,7 @@ pub use errors::Error;
 use sabai_access as access;
 use sabai_interfaces::RegistryClient;
 use soroban_sdk::{
-    contract, contractimpl, contracttype, panic_with_error, token, vec, Address, BytesN, Env,
-    IntoVal, Symbol, Vec,
+    contract, contractimpl, contracttype, panic_with_error, token, Address, BytesN, Env, Vec,
 };
 
 /// Commission denominator: rates are basis points, 100 bps = 1%.
@@ -47,14 +46,6 @@ pub enum DataKey {
     OrderIds,
     /// Open order by id (persistent - orders outlive instance archival).
     Order(u64),
-    /// Rewards distributor to settle a filling buyer against, when configured.
-    ///
-    /// Optional, and added after this contract was first deployed: an upgrade
-    /// does not re-run the constructor, so it is written by `set_rewards`
-    /// rather than passed in. Unset means `swap_order` behaves exactly as it
-    /// did before, which is what makes the upgrade and the setter two safe
-    /// transactions instead of one atomic one.
-    Rewards,
 }
 
 /// An open sell order. `remaining` shrinks on partial fills; the order is
@@ -76,36 +67,6 @@ pub struct Order {
 
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataKey) -> T {
     env.storage().instance().get(key).unwrap()
-}
-
-/// Bring a holder's rewards position up to date in the same transaction that
-/// moved shares to them.
-///
-/// The distributor has no transfer hook into the token, so shares that arrive
-/// somewhere new earn nothing until an address is settled. Leaving that to the
-/// buyer means a second signature for bookkeeping they have no reason to know
-/// about, and silently no income until they work it out.
-///
-/// `settle` moves no money and takes no authorization - it can only move
-/// rewards from "accruing" to "banked" for the address named - so calling it on
-/// a buyer's behalf can only ever help them.
-///
-/// Not a re-entrant call: the token's own `transfer` has already returned by
-/// the time this runs, so the token is not on the stack when the distributor
-/// reads a balance back out of it.
-fn settle_rewards(env: &Env, holder: &Address) {
-    let Some(rewards) = env
-        .storage()
-        .instance()
-        .get::<DataKey, Address>(&DataKey::Rewards)
-    else {
-        return;
-    };
-    env.invoke_contract::<()>(
-        &rewards,
-        &Symbol::new(env, "settle"),
-        vec![env, holder.into_val(env)],
-    );
 }
 
 /// Eligibility is asked of the shared registry, so an investor cleared once
@@ -208,9 +169,10 @@ impl AssetExchange {
     /// move into contract escrow in the same transaction, before the order is
     /// visible to anyone. Returns the new order id.
     ///
-    /// Escrowed shares stop accruing rewards while listed, because
-    /// rewards-distributor pays against the current balance and the balance is
-    /// this contract's. Cancel or fill the order to start accruing again.
+    /// While listed, the shares are held by this contract, so the income on
+    /// them accrues to this contract's address, which has no way to claim it.
+    /// What the seller had already earned is banked for them as the shares
+    /// leave; cancelling the order makes the shares earn for them again.
     pub fn add_order(env: Env, seller: Address, amount: i128, rate: i128) -> u64 {
         seller.require_auth();
         require_available(&env);
@@ -326,8 +288,6 @@ impl AssetExchange {
             &amount,
         );
 
-        settle_rewards(&env, &buyer);
-
         order.remaining -= amount;
         if order.remaining == 0 {
             delete_order(&env, order_id);
@@ -367,25 +327,6 @@ impl AssetExchange {
         access::require_manager(&env, &caller);
         let order = load_order(&env, order_id);
         refund_and_close(&env, &order, true);
-    }
-
-    /// Point this market at the rewards distributor so filling buyers are
-    /// settled by their own trade. Admin only.
-    ///
-    /// Admin rather than operator because a wrong address here fails every
-    /// fill until it is corrected - it cannot misdirect money or escrow, but it
-    /// can stop the market, and stopping the market is `set_available`'s job
-    /// with its own event.
-    pub fn set_rewards(env: Env, rewards: Address) {
-        access::require_admin(&env);
-        env.storage().instance().set(&DataKey::Rewards, &rewards);
-        access::extend_instance_ttl(&env);
-        events::RewardsSet { rewards }.publish(&env);
-    }
-
-    /// The distributor filling buyers are settled against, or `None` if unset.
-    pub fn rewards(env: Env) -> Option<Address> {
-        env.storage().instance().get(&DataKey::Rewards)
     }
 
     /// Enable/disable trading. Admin or operator. Cancelling stays open either

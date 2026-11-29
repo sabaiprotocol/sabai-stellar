@@ -932,10 +932,13 @@ fn set_available_names_the_caller_and_checks_it() {
 }
 
 // ---------------------------------------------------------------------------
-// Settling the buyer as part of the purchase
+// Income follows the shares through a purchase and a buyback
 // ---------------------------------------------------------------------------
 
-/// Registers a real distributor and points the sale at it, returning both.
+const ROUND: i128 = 1_000_000_000;
+
+/// Registers a real distributor and connects the token to it, the way a
+/// deployment does once and never undoes.
 fn with_rewards<'a>(s: &Setup<'a>) -> RewardsDistributorClient<'a> {
     let rewards_id = s.env.register(
         RewardsDistributor,
@@ -947,18 +950,17 @@ fn with_rewards<'a>(s: &Setup<'a>) -> RewardsDistributorClient<'a> {
             SUPPLY,
         ),
     );
-    s.registry.set_participant(&rewards_id, &true);
-    s.sale.set_rewards(&rewards_id);
+    s.shares.set_rewards_hook(&rewards_id);
+    s.payment_admin.mint(&s.admin, &(10 * ROUND));
     RewardsDistributorClient::new(s.env, &rewards_id)
 }
 
-/// The call chain this whole design rests on: sale -> distributor -> token.
-///
-/// The token's own `transfer` has already returned by then, so the token is
-/// not on the stack when the distributor reads a balance back out of it. If
-/// Soroban treated that as re-entrancy, `buy` itself would fail here.
+/// The call chain is sale -> token -> distributor, and it stops there: the
+/// token hands the distributor the balances, so nothing calls back into a
+/// contract already on the stack. If the host saw re-entrancy in this, `buy`
+/// itself would fail here.
 #[test]
-fn buying_settles_the_buyer_so_the_next_round_pays_them() {
+fn a_purchase_puts_the_buyer_on_the_distributors_books() {
     let env = Env::default();
     let s = setup(&env);
     let rewards = with_rewards(&s);
@@ -967,56 +969,56 @@ fn buying_settles_the_buyer_so_the_next_round_pays_them() {
     let buyer = fund_buyer(&s, quoted(2));
     s.sale.buy(&buyer, &2, &quoted(2));
 
-    // Settled by the purchase, with no second call from anyone.
+    // Recorded by the transfer itself, with no call from the buyer.
     assert_eq!(rewards.position(&buyer).balance, 2);
 
-    // And the next round actually reaches them. `deposit` answers to the
-    // admin or the operator, so the issuer here is the admin.
-    s.payment_admin.mint(&s.admin, &1_000_000_000);
-    rewards.deposit(&s.admin, &1_000_000_000);
-    assert_eq!(rewards.claimable(&buyer), 1_000_000_000 * 2 / SUPPLY);
+    // And the next round reaches them.
+    rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(rewards.claimable(&buyer), ROUND * 2 / SUPPLY);
 }
 
-/// The upgrade lands before the setter does, and nothing breaks in between.
+/// Selling back does not cost a holder the rent they had already earned on
+/// the shares: it is banked for them as the shares leave.
 #[test]
-fn buying_works_untouched_while_no_distributor_is_configured() {
+fn a_buyback_keeps_the_income_the_seller_already_earned() {
     let env = Env::default();
     let s = setup(&env);
+    let rewards = with_rewards(&s);
     s.sale.set_available(&s.admin, &true);
+    let buyer = fund_buyer(&s, quoted(4));
+    s.sale.buy(&buyer, &4, &quoted(4));
+    rewards.deposit(&s.admin, &ROUND);
 
-    assert_eq!(s.sale.rewards(), None);
+    s.payment_admin.mint(&s.admin, &(10 * PRICE));
+    s.sale.fund_buyback(&s.admin, &(10 * PRICE));
+    s.sale.sell(&buyer, &4, &discounted(4));
 
-    let buyer = fund_buyer(&s, quoted(2));
-    s.sale.buy(&buyer, &2, &quoted(2));
+    assert_eq!(s.shares.balance(&buyer), 0);
+    assert_eq!(rewards.claimable(&buyer), ROUND * 4 / SUPPLY);
 
-    assert_eq!(s.shares.balance(&buyer), 2);
-    assert_eq!(s.sale.remaining(), INVENTORY - 2);
+    // Later rounds are no longer theirs.
+    rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(rewards.claimable(&buyer), ROUND * 4 / SUPPLY);
 }
 
-/// A wrong address here stops the sale, so it is not the operator's to set.
+/// A stated limit rather than an accident: shares sitting in the sale's
+/// inventory accrue like any others, to an address with no way to claim. That
+/// slice stays in the distributor's pool.
 #[test]
-fn only_the_admin_can_point_the_sale_at_a_distributor() {
+fn unsold_inventory_accrues_a_slice_nobody_can_claim() {
     let env = Env::default();
     let s = setup(&env);
-    let operator = Address::generate(&env);
-    s.sale.set_operator(&operator);
-    let target = Address::generate(&env);
+    let rewards = with_rewards(&s);
+    s.sale.set_available(&s.admin, &true);
+    let buyer = fund_buyer(&s, quoted(1));
+    // The first movement after the connection is what puts the inventory on
+    // the books.
+    s.sale.buy(&buyer, &1, &quoted(1));
 
-    let attempt = s
-        .sale
-        .mock_auths(&[MockAuth {
-            address: &operator,
-            invoke: &MockAuthInvoke {
-                contract: &s.sale.address,
-                fn_name: "set_rewards",
-                args: (target.clone(),).into_val(&env),
-                sub_invokes: &[],
-            },
-        }])
-        .try_set_rewards(&target);
+    rewards.deposit(&s.admin, &ROUND);
 
-    // An auth failure rather than a contract error: `require_admin` asks the
-    // stored admin to sign, and the operator's signature is not that.
-    assert!(attempt.is_err());
-    assert_eq!(s.sale.rewards(), None);
+    assert_eq!(
+        rewards.claimable(&s.sale.address),
+        ROUND * (INVENTORY - 1) / SUPPLY
+    );
 }

@@ -826,3 +826,74 @@ fn terms_without_a_document_are_rejected() {
     s.token.set_terms(&full);
     assert!(s.token.terms().is_some());
 }
+
+// The rewards hook. What it does with a balance is tested where both
+// contracts are present, in rewards-distributor.
+
+/// Connecting the distributor is done once: a hook that could be swapped
+/// would leave a stretch in which shares move unobserved.
+#[test]
+fn the_rewards_hook_is_connected_once() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let s = setup_full(&env);
+    let hook = Address::generate(&env);
+    assert_eq!(s.token.rewards_hook(), None);
+
+    s.token.set_rewards_hook(&hook);
+    assert_eq!(s.token.rewards_hook(), Some(hook.clone()));
+
+    // No second connection, to the same address or to another.
+    assert_eq!(s.token.try_set_rewards_hook(&hook), Err(code(211)));
+    assert_eq!(
+        s.token.try_set_rewards_hook(&Address::generate(&env)),
+        Err(code(211))
+    );
+    assert_eq!(s.token.rewards_hook(), Some(hook));
+}
+
+/// It decides what every later transfer calls, so it costs the multisig.
+#[test]
+fn the_rewards_hook_is_not_the_operators_to_connect() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let s = setup_full(&env);
+    let operator = Address::generate(&env);
+    s.token.set_operator(&operator);
+    let hook = Address::generate(&env);
+
+    let attempt = s
+        .token
+        .mock_auths(&[MockAuth {
+            address: &operator,
+            invoke: &MockAuthInvoke {
+                contract: &s.token.address,
+                fn_name: "set_rewards_hook",
+                args: (hook.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_rewards_hook(&hook);
+
+    assert!(attempt.is_err());
+    assert_eq!(s.token.rewards_hook(), None);
+}
+
+/// Until a distributor is connected the token calls nothing but the registry,
+/// so it can be issued and distributed before the distributor exists.
+#[test]
+fn shares_move_before_any_hook_is_connected() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let s = setup_full(&env);
+    let a = holder(&s);
+    let b = holder(&s);
+    s.registry.set_participant(&s.treasury, &true);
+
+    s.token.mint(&s.treasury, &SUPPLY);
+    s.token.transfer(&s.treasury, &a, &10);
+    s.token.transfer(&a, &b, &4);
+
+    assert_eq!(s.token.balance(&a), 6);
+    assert_eq!(s.token.balance(&b), 4);
+}

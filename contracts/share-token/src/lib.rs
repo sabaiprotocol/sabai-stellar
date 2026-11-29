@@ -21,7 +21,7 @@
 #![no_std]
 
 use sabai_access as access;
-use sabai_interfaces::RegistryClient;
+use sabai_interfaces::{BalanceHookClient, HookedToken, RegistryClient};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
     Address, BytesN, Env, MuxedAddress, String,
@@ -54,6 +54,8 @@ pub enum Error {
     AlreadyIssued = 209,
     /// `set_terms` was given an empty document hash, jurisdiction or URI.
     IncompleteTerms = 210,
+    /// The rewards hook is connected once and cannot be changed afterwards.
+    RewardsHookAlreadySet = 211,
 }
 
 /// The legal wrapper these shares represent an interest in.
@@ -102,6 +104,8 @@ pub enum DataKey {
     Registry,
     /// The legal wrapper behind the asset. Unset until the issuer publishes it.
     Terms,
+    /// The contract told about every balance change. Unset until connected.
+    RewardsHook,
     Balance(Address),
     Allowance(Address, Address),
 }
@@ -176,6 +180,15 @@ pub struct TermsSet {
     pub uri: String,
 }
 
+/// The rewards distributor was connected. From this ledger on it is told about
+/// every balance change, which is what its accounting rests on.
+#[contractevent(data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RewardsHookSet {
+    #[topic]
+    pub hook: Address,
+}
+
 fn checked_add(env: &Env, a: i128, b: i128) -> i128 {
     a.checked_add(b)
         .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
@@ -212,12 +225,26 @@ fn write_balance(env: &Env, id: &Address, amount: i128) {
         .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
 }
 
-fn spend_balance(env: &Env, id: &Address, amount: i128) {
-    let balance = read_balance(env, id);
-    if balance < amount {
-        panic_with_error!(env, Error::InsufficientBalance);
+/// Tell the rewards hook that `holder`'s balance changed.
+///
+/// The distributor pays income pro rata to balances, and it can only do that
+/// soundly if it sees every change: a balance it learned about late is a
+/// balance somebody else may already have been paid for. So every path that
+/// writes a balance ends here - transfer, mint, burn and forced revocation.
+///
+/// The balances are passed rather than read back by the distributor, because
+/// reading would call this token while it is still on the stack.
+fn notify(env: &Env, holder: &Address, before: i128, after: i128) {
+    if before == after {
+        return;
     }
-    write_balance(env, id, balance - amount);
+    if let Some(hook) = env
+        .storage()
+        .instance()
+        .get::<DataKey, Address>(&DataKey::RewardsHook)
+    {
+        BalanceHookClient::new(env, &hook).sync(holder, &before, &after);
+    }
 }
 
 fn read_allowance(env: &Env, from: &Address, spender: &Address) -> i128 {
@@ -241,9 +268,23 @@ fn spend_allowance(env: &Env, from: &Address, spender: &Address, amount: i128) {
 }
 
 fn move_tokens(env: &Env, from: &Address, to: &Address, amount: i128) {
-    spend_balance(env, from, amount);
-    let credited = checked_add(env, read_balance(env, to), amount);
-    write_balance(env, to, credited);
+    let from_before = read_balance(env, from);
+    if from_before < amount {
+        panic_with_error!(env, Error::InsufficientBalance);
+    }
+    if from == to {
+        // Nothing changes hands. The entry is rewritten only to refresh its
+        // TTL, as a transfer always has.
+        write_balance(env, from, from_before);
+        return;
+    }
+    let from_after = from_before - amount;
+    let to_before = read_balance(env, to);
+    let to_after = checked_add(env, to_before, amount);
+    write_balance(env, from, from_after);
+    write_balance(env, to, to_after);
+    notify(env, from, from_before, from_after);
+    notify(env, to, to_before, to_after);
 }
 
 /// Ask the registry whether an address may hold shares.
@@ -264,7 +305,12 @@ fn require_allowed(env: &Env, addr: &Address) {
 }
 
 fn burn_supply(env: &Env, from: &Address, amount: i128) {
-    spend_balance(env, from, amount);
+    let before = read_balance(env, from);
+    if before < amount {
+        panic_with_error!(env, Error::InsufficientBalance);
+    }
+    write_balance(env, from, before - amount);
+    notify(env, from, before, before - amount);
     let supply: i128 = env
         .storage()
         .instance()
@@ -368,8 +414,10 @@ impl ShareToken {
             .instance()
             .set(&DataKey::TotalSupply, &new_supply);
         env.storage().instance().set(&DataKey::Issued, &true);
-        let credited = checked_add(&env, read_balance(&env, &to), amount);
+        let before = read_balance(&env, &to);
+        let credited = checked_add(&env, before, amount);
         write_balance(&env, &to, credited);
+        notify(&env, &to, before, credited);
         access::extend_instance_ttl(&env);
 
         Mint { admin, to, amount }.publish(&env);
@@ -444,6 +492,30 @@ impl ShareToken {
             uri: terms.uri,
         }
         .publish(&env);
+    }
+
+    /// Connect the rewards distributor, which is then told about every
+    /// balance change. Admin only, and only once.
+    ///
+    /// Once, because the distributor's accounting is sound only if it has seen
+    /// every movement of shares since it started counting. A hook that could
+    /// be detached and re-attached would leave a window in which shares move
+    /// unobserved, and whoever moved them could be paid twice for the rounds
+    /// either side of it. A distributor that needs replacing is upgraded in
+    /// place, behind the same 2-of-3, and keeps its address.
+    ///
+    /// The cost is that a transfer now depends on the distributor answering.
+    /// It is the same admin that controls both contracts, and the distributor
+    /// refuses to take a round until it is connected here, so the two cannot
+    /// be half set up without that being visible.
+    pub fn set_rewards_hook(env: Env, hook: Address) {
+        access::require_admin(&env);
+        if env.storage().instance().has(&DataKey::RewardsHook) {
+            panic_with_error!(&env, Error::RewardsHookAlreadySet);
+        }
+        env.storage().instance().set(&DataKey::RewardsHook, &hook);
+        access::extend_instance_ttl(&env);
+        RewardsHookSet { hook }.publish(&env);
     }
 
     /// The legal wrapper, if the issuer has published one. `None` is a real
@@ -521,6 +593,17 @@ impl ShareToken {
     /// revocation can send shares.
     pub fn treasury(env: Env) -> Address {
         env.storage().instance().get(&DataKey::Treasury).unwrap()
+    }
+}
+
+/// The one question the rewards distributor asks beyond SEP-41. Implemented
+/// against the shared trait so the two contracts cannot drift apart.
+#[contractimpl]
+impl HookedToken for ShareToken {
+    /// The contract told about every balance change, or `None` until one is
+    /// connected.
+    fn rewards_hook(env: Env) -> Option<Address> {
+        env.storage().instance().get(&DataKey::RewardsHook)
     }
 }
 

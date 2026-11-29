@@ -30,6 +30,14 @@ struct Setup<'a> {
 }
 
 fn setup(env: &Env) -> Setup<'_> {
+    let s = setup_unconnected(env);
+    s.shares.set_rewards_hook(&s.rewards.address);
+    s
+}
+
+/// The deployment as it stands before the token is connected to the
+/// distributor: positions are only as fresh as the last `settle`.
+fn setup_unconnected(env: &Env) -> Setup<'_> {
     env.mock_all_auths();
     let admin = Address::generate(env);
     let issuer = Address::generate(env);
@@ -82,15 +90,16 @@ fn setup(env: &Env) -> Setup<'_> {
     }
 }
 
-/// A registered holder whose position is settled, so their shares are earning.
+/// A verified holder. Nothing settles them: the transfer that delivers the
+/// shares is what puts them on the distributor's books.
 fn holder(s: &Setup, shares: i128) -> Address {
     let user = Address::generate(s.env);
     // Shares only reach addresses the registry admits - the token enforces it.
-    s.registry.register(&user);
+    // The admin doubles as the KYC provider in this setup.
+    s.registry.register_verified(&s.admin, &user);
     if shares > 0 {
         s.shares.transfer(&s.issuer, &user, &shares);
     }
-    s.rewards.settle(&user);
     user
 }
 
@@ -243,8 +252,7 @@ fn deposit_rejects_a_signature_from_anyone_but_the_admin() {
     assert_eq!(s.rewards.total_deposited(), 0);
 }
 
-/// The property that makes the whole accumulator sound: a wallet only earns
-/// rounds distributed while it was settled holding the shares.
+/// A wallet only earns rounds distributed while it held the shares.
 #[test]
 fn shares_that_arrive_after_a_round_earn_nothing_from_it() {
     let env = Env::default();
@@ -258,10 +266,10 @@ fn shares_that_arrive_after_a_round_earn_nothing_from_it() {
     assert_eq!(s.rewards.claimable(&early), ROUND / 10);
     assert_eq!(s.rewards.claimable(&late), 0);
 
-    // Settling stamps the position at today's accumulator, so the newcomer
-    // starts from the next round rather than inheriting the last one.
-    s.rewards.settle(&late);
-    assert_eq!(s.rewards.claimable(&late), 0);
+    // The transfer stamped the newcomer at today's accumulator, so they start
+    // from the next round rather than inheriting the last one - with no call
+    // of their own in between.
+    assert_eq!(s.rewards.position(&late).balance, 100);
     s.rewards.deposit(&s.admin, &ROUND);
     assert_eq!(s.rewards.claimable(&late), ROUND / 10);
 }
@@ -330,21 +338,28 @@ fn total_payouts_never_exceed_total_deposited() {
     assert_eq!(pool(&s), deposited - paid);
 }
 
+/// Income belongs to whoever held the shares when the round was distributed,
+/// whether or not they claimed before parting with them.
 #[test]
-fn selling_shares_before_claim_forfeits_the_difference() {
+fn moving_shares_before_claiming_keeps_what_they_earned() {
     let env = Env::default();
     let s = setup(&env);
     let a = holder(&s, 100);
     let b = holder(&s, 0);
 
     s.rewards.deposit(&s.admin, &ROUND);
-    // Holder gives away half the balance before claiming.
+    // Half the balance leaves before the holder has claimed anything.
     s.shares.transfer(&a, &b, &50);
 
-    // Pending follows the CURRENT balance - 5% now, never negative.
-    assert_eq!(s.rewards.claimable(&a), ROUND / 20);
-    s.rewards.claim(&a);
-    assert_eq!(s.payment.balance(&a), ROUND / 20);
+    // The round was banked for the sender as the shares left...
+    assert_eq!(s.rewards.claimable(&a), ROUND / 10);
+    // ...and the receiver gets none of it.
+    assert_eq!(s.rewards.claimable(&b), 0);
+
+    // From here on each earns on what they hold.
+    s.rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(s.rewards.claimable(&a), ROUND / 10 + ROUND / 20);
+    assert_eq!(s.rewards.claimable(&b), ROUND / 20);
 }
 
 #[test]
@@ -519,4 +534,186 @@ fn a_stranger_cannot_distribute_a_round() {
 
     assert_eq!(s.rewards.try_deposit(&stranger, &ROUND), Err(code(901)));
     assert_eq!(s.rewards.total_deposited(), 0);
+}
+
+// The token's hook: every position is kept equal to the balance it describes.
+
+/// Regression. Park the shares with a second wallet over a round, collect
+/// there, bring them back and collect again. While the distributor only
+/// learned of a balance when somebody settled it, this paid the round twice
+/// and left the last honest holder short.
+#[test]
+fn a_round_trip_through_a_second_wallet_cannot_pay_twice() {
+    let env = Env::default();
+    let s = setup(&env);
+    let a = holder(&s, 100);
+    let b = holder(&s, 0);
+    let honest = holder(&s, 900);
+
+    s.shares.transfer(&a, &b, &100);
+    s.rewards.deposit(&s.admin, &ROUND);
+    s.rewards.claim(&b);
+    s.shares.transfer(&b, &a, &100);
+
+    // The round was earned once, by whoever held the shares through it.
+    assert_eq!(s.payment.balance(&b), ROUND / 10);
+    assert_eq!(s.rewards.claimable(&a), 0);
+    assert_eq!(s.rewards.try_claim(&a), Err(code(501)));
+
+    // So the pool still covers everyone else in full.
+    s.rewards.claim(&honest);
+    assert_eq!(s.payment.balance(&honest), 9 * ROUND / 10);
+    assert_eq!(pool(&s), 0);
+}
+
+/// Every way a balance can change reaches the distributor: issuance,
+/// transfer, delegated transfer, burn and forced revocation.
+#[test]
+fn every_balance_change_keeps_the_position_in_step() {
+    let env = Env::default();
+    let s = setup(&env);
+    let a = holder(&s, 300);
+    let b = holder(&s, 0);
+    let spender = Address::generate(&env);
+    let in_step = |who: &Address| {
+        assert_eq!(s.rewards.position(who).balance, s.shares.balance(who));
+    };
+
+    // Issuance, in `setup`, and the transfer in `holder`.
+    in_step(&s.issuer);
+    in_step(&a);
+
+    s.shares.transfer(&a, &b, &100);
+    in_step(&a);
+    in_step(&b);
+
+    s.shares.approve(&a, &spender, &50, &1000);
+    s.shares.transfer_from(&spender, &a, &b, &50);
+    in_step(&a);
+    in_step(&b);
+
+    s.shares.burn(&b, &10);
+    in_step(&b);
+
+    s.shares.revoke_shares(&a, &20);
+    in_step(&a);
+    in_step(&s.issuer);
+
+    // A transfer to oneself changes nothing and reports nothing.
+    s.shares.transfer(&a, &a, &5);
+    in_step(&a);
+}
+
+/// The hook rewrites positions, so it answers to the token and to nobody
+/// else - not even a caller holding a valid signature of their own.
+#[test]
+fn only_the_share_token_can_report_a_balance() {
+    let env = Env::default();
+    let s = setup(&env);
+    let a = holder(&s, 100);
+    let stranger = Address::generate(&env);
+
+    let result = s
+        .rewards
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &s.rewards.address,
+                fn_name: "sync",
+                args: (a.clone(), 100_i128, 1000_i128).into_val(s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_sync(&a, &100, &1000);
+
+    assert!(result.is_err());
+    assert_eq!(s.rewards.position(&a).balance, 100);
+}
+
+/// The other half of the same rule: the token needs no signature of its own
+/// to report, because being the caller is its authorization. Here the only
+/// signature in the transaction is the holder's, for the transfer.
+#[test]
+fn a_transfer_reports_itself_with_only_the_holders_signature() {
+    let env = Env::default();
+    let s = setup(&env);
+    let a = holder(&s, 100);
+    let b = holder(&s, 0);
+
+    s.shares
+        .mock_auths(&[MockAuth {
+            address: &a,
+            invoke: &MockAuthInvoke {
+                contract: &s.shares.address,
+                fn_name: "transfer",
+                args: (a.clone(), b.clone(), 40_i128).into_val(s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .transfer(&a, &b, &40);
+
+    assert_eq!(s.rewards.position(&a).balance, 60);
+    assert_eq!(s.rewards.position(&b).balance, 40);
+}
+
+/// A round is divided among positions, so none is accepted while the token is
+/// not reporting to this contract.
+#[test]
+fn no_round_is_taken_until_the_token_is_connected() {
+    let env = Env::default();
+    let s = setup_unconnected(&env);
+
+    assert_eq!(s.rewards.try_deposit(&s.admin, &ROUND), Err(code(505)));
+    assert_eq!(s.rewards.total_deposited(), 0);
+
+    s.shares.set_rewards_hook(&s.rewards.address);
+    s.rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(s.rewards.total_deposited(), ROUND);
+}
+
+/// Nor while it is reporting to some other contract.
+#[test]
+fn no_round_is_taken_while_the_token_reports_elsewhere() {
+    let env = Env::default();
+    let s = setup_unconnected(&env);
+    let elsewhere = env.register(
+        RewardsDistributor,
+        (
+            s.admin.clone(),
+            s.shares.address.clone(),
+            s.payment.address.clone(),
+            s.registry.address.clone(),
+            TOTAL_SHARES,
+        ),
+    );
+    s.shares.set_rewards_hook(&elsewhere);
+
+    assert_eq!(s.rewards.try_deposit(&s.admin, &ROUND), Err(code(505)));
+}
+
+/// A deployment upgraded in place has positions written before the token was
+/// connected, some of them stale. `min` means such a position can only ever
+/// under-count: here the same round trip as above was started before the
+/// connection and finished after it, and still pays once.
+#[test]
+fn a_position_from_before_the_connection_can_only_under_count() {
+    let env = Env::default();
+    let s = setup_unconnected(&env);
+    let a = holder(&s, 100);
+    let b = holder(&s, 0);
+    s.rewards.settle(&a);
+
+    // Unobserved: the distributor still has the shares down as A's.
+    s.shares.transfer(&a, &b, &100);
+    s.rewards.settle(&b);
+    assert_eq!(s.rewards.position(&a).balance, 100);
+
+    s.shares.set_rewards_hook(&s.rewards.address);
+    s.rewards.deposit(&s.admin, &ROUND);
+    s.rewards.claim(&b);
+    s.shares.transfer(&b, &a, &100);
+
+    assert_eq!(s.payment.balance(&b), ROUND / 10);
+    assert_eq!(s.rewards.claimable(&a), 0);
+    assert_eq!(s.rewards.position(&a).balance, 100);
 }

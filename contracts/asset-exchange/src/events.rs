@@ -47,12 +47,3 @@ pub struct OrderClosed {
 pub struct AvailabilityChanged {
     pub available: bool,
 }
-
-/// The market was pointed at a rewards distributor, so a filling buyer is now
-/// settled by their own trade rather than by a second call of their own.
-#[contractevent(data_format = "single-value")]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RewardsSet {
-    #[topic]
-    pub rewards: Address,
-}

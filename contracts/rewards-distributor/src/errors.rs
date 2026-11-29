@@ -18,4 +18,7 @@ pub enum Error {
     /// The holder is suspended in the compliance registry. Their rewards keep
     /// accruing and stay in the pool until the suspension is lifted.
     HolderFrozen = 504,
+    /// The share token is not connected to this distributor, so it would not
+    /// be told when shares move. No round is accepted until it is.
+    HookNotWired = 505,
 }

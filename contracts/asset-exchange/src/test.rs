@@ -724,10 +724,12 @@ fn a_stranger_cannot_halt_trading() {
 }
 
 // ---------------------------------------------------------------------------
-// Settling the buyer as part of the fill
+// Income follows the shares through a listing and a fill
 // ---------------------------------------------------------------------------
 
-/// Registers a real distributor and points the market at it.
+const ROUND: i128 = 1_000_000_000;
+
+/// Registers a real distributor and connects the token to it.
 fn with_rewards<'a>(s: &Setup<'a>) -> RewardsDistributorClient<'a> {
     let rewards_id = s.env.register(
         RewardsDistributor,
@@ -739,15 +741,15 @@ fn with_rewards<'a>(s: &Setup<'a>) -> RewardsDistributorClient<'a> {
             SUPPLY,
         ),
     );
-    s.registry.set_participant(&rewards_id, &true);
-    s.exchange.set_rewards(&rewards_id);
+    s.shares.set_rewards_hook(&rewards_id);
+    s.payment_admin.mint(&s.admin, &(10 * ROUND));
     RewardsDistributorClient::new(s.env, &rewards_id)
 }
 
-/// exchange -> distributor -> token, with the token's own transfer already
-/// returned. The same chain the primary sale relies on.
+/// exchange -> token -> distributor, the same one-way chain the primary sale
+/// relies on.
 #[test]
-fn filling_an_order_settles_the_buyer_so_the_next_round_pays_them() {
+fn filling_an_order_puts_the_buyer_on_the_distributors_books() {
     let env = Env::default();
     let s = setup(&env);
     let rewards = with_rewards(&s);
@@ -757,54 +759,40 @@ fn filling_an_order_settles_the_buyer_so_the_next_round_pays_them() {
 
     s.exchange.swap_order(&buyer, &order, &3);
 
-    // Settled by the fill, with no second call from anyone.
+    // Recorded by the transfer itself, with no call from the buyer.
     assert_eq!(rewards.position(&buyer).balance, 3);
 
-    s.payment_admin.mint(&s.admin, &1_000_000_000);
-    rewards.deposit(&s.admin, &1_000_000_000);
-    assert_eq!(rewards.claimable(&buyer), 1_000_000_000 * 3 / SUPPLY);
+    rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(rewards.claimable(&buyer), ROUND * 3 / SUPPLY);
 }
 
-/// The upgrade lands before the setter does, and nothing breaks in between.
+/// Listing moves shares into escrow. What the seller had earned on them is
+/// banked as they leave; while they sit in escrow they accrue to the exchange,
+/// which cannot claim; and they earn for the seller again once they come back.
 #[test]
-fn filling_works_untouched_while_no_distributor_is_configured() {
+fn listing_keeps_earned_income_and_pauses_the_accrual_on_escrowed_shares() {
     let env = Env::default();
     let s = setup(&env);
+    let rewards = with_rewards(&s);
     let seller = actor(&s, 10, 0);
-    let buyer = actor(&s, 0, 100 * PRICE);
-
-    assert_eq!(s.exchange.rewards(), None);
+    rewards.deposit(&s.admin, &ROUND);
 
     let order = s.exchange.add_order(&seller, &4, &PRICE);
-    s.exchange.swap_order(&buyer, &order, &3);
+    assert_eq!(rewards.claimable(&seller), ROUND * 10 / SUPPLY);
 
-    assert_eq!(s.shares.balance(&buyer), 3);
-}
+    // A round while four shares are in escrow pays the seller on six.
+    rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(
+        rewards.claimable(&seller),
+        ROUND * 10 / SUPPLY + ROUND * 6 / SUPPLY
+    );
+    assert_eq!(rewards.claimable(&s.exchange.address), ROUND * 4 / SUPPLY);
 
-/// A wrong address here stops every fill, so it is not the operator's to set.
-#[test]
-fn only_the_admin_can_point_the_market_at_a_distributor() {
-    let env = Env::default();
-    let s = setup(&env);
-    let operator = Address::generate(&env);
-    s.exchange.set_operator(&operator);
-    let target = Address::generate(&env);
-
-    let attempt = s
-        .exchange
-        .mock_auths(&[MockAuth {
-            address: &operator,
-            invoke: &MockAuthInvoke {
-                contract: &s.exchange.address,
-                fn_name: "set_rewards",
-                args: (target.clone(),).into_val(&env),
-                sub_invokes: &[],
-            },
-        }])
-        .try_set_rewards(&target);
-
-    // An auth failure rather than a contract error: `require_admin` asks the
-    // stored admin to sign, and the operator's signature is not that.
-    assert!(attempt.is_err());
-    assert_eq!(s.exchange.rewards(), None);
+    // Cancelled, the shares earn for the seller again.
+    s.exchange.close_order(&seller, &order);
+    rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(
+        rewards.claimable(&seller),
+        ROUND * 10 / SUPPLY + ROUND * 6 / SUPPLY + ROUND * 10 / SUPPLY
+    );
 }
