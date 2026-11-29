@@ -5,6 +5,7 @@ import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { Providers } from '@/components/Providers';
 import { Sidebar } from '@/components/Sidebar';
+import { DEMO_ASSET } from '@/config/asset';
 import { STORAGE_KEYS } from '@/config/storage';
 import '@/styles/global.scss';
 
@@ -39,7 +40,7 @@ export const metadata: Metadata = {
         url: '/assets/images/rwa/villa__001.webp',
         width: 1200,
         height: 630,
-        alt: 'Sabai Lagoon Residence No. 1',
+        alt: DEMO_ASSET.name,
       },
     ],
   },

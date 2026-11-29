@@ -285,10 +285,10 @@ export interface RewardsState {
   /** claimed + claimable. */
   earned: bigint;
   /**
-   * Shares currently accruing income for this wallet. Lower than the balance
-   * when shares arrived after the last settle: they earn nothing until the
-   * position is brought up to date, which is what stops the same shares being
-   * paid for a round twice as they move between wallets.
+   * Shares the distributor counts as earning for this wallet. The share token
+   * reports every balance change, so this equals the balance for any position
+   * it has kept in step. It is lower only for one last written before the
+   * token was connected to the distributor, and `settle` brings that up to date.
    */
   earningShares: bigint;
 }

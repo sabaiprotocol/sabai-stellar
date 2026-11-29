@@ -96,15 +96,14 @@ export function PortfolioView() {
   const positionValue = sale ? formatXlm(sale.priceStroops * position) : null;
   const claimable = rewards?.claimable ?? 0n;
   /**
-   * Shares in the WALLET that the distributor is not yet counting - which is
-   * what `settle` can fix, and all it can fix.
+   * Shares in the WALLET that the distributor is not counting - which is what
+   * `settle` can fix, and all it can fix. Zero for any position the share token
+   * has kept in step; only one last written before the token was connected to
+   * the distributor can lag behind.
    *
    * Not `position`: escrowed shares are held by the exchange contract, and the
-   * distributor pays against the balance an address actually holds. Counting
-   * them here made the button reappear for every listed share after a settle
-   * had already done everything it could, charging a fee each time to change
-   * nothing. Clamped at zero because a listing made after a settle leaves the
-   * recorded balance above the wallet's.
+   * distributor counts the balance an address actually holds, so a settle
+   * cannot make them earn. Clamped at zero for the same reason.
    */
   const notEarning = rewards && owned > rewards.earningShares ? owned - rewards.earningShares : 0n;
 
@@ -260,20 +259,18 @@ export function PortfolioView() {
           )}
           {notEarning > 0n && (
             <p className={styles.claimNote}>
-              {notEarning.toString()} {DEMO_ASSET.symbol} you hold are not on the distributor's
-              books yet, so they earn nothing until one free-of-charge call registers them. Buying
-              from the sale or filling an order does this for you inside the purchase — these
-              arrived by a plain wallet-to-wallet transfer, which no contract is watching. Rounds
-              distributed before you owned the shares are not yours either way, which is what stops
-              the same shares being paid twice as they change hands.
+              {notEarning.toString()} {DEMO_ASSET.symbol} you hold were last recorded before the
+              share token began reporting balance changes to the distributor, so they are not
+              earning. One call brings the position up to date; it moves no money. Rounds deposited
+              before you held the shares are not yours either way.
             </p>
           )}
           {escrowed > 0n && (
             <p className={styles.claimNote}>
               {escrowed.toString()} {DEMO_ASSET.symbol} are escrowed in your open orders. They are
-              still yours, and they earn nothing while listed, because income is paid against the
-              balance an address actually holds and those sit with the exchange contract. Cancel or
-              fill the order and they start earning again after a settle.
+              still yours, and what they earned before you listed them stays yours, but while listed
+              they sit with the exchange contract, so rounds deposited meanwhile are not credited to
+              you. They earn again the moment you cancel the order.
             </p>
           )}
           {ordersError && <LoadError message={ordersError} onRetry={ordersQuery.refetch} />}

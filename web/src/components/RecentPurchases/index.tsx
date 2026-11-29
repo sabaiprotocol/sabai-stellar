@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { LoadError } from '@/components/UI/Notice';
+import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useRecentBuys } from '@/hooks/useChainData';
 import { formatTime, formatXlm, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
@@ -34,7 +35,9 @@ export function RecentPurchases() {
             <span className={styles.buyer} title={b.buyer}>
               {shortAddress(b.buyer)}
             </span>
-            <span className={styles.amount}>+{b.amount.toString()} SLR1</span>
+            <span className={styles.amount}>
+              +{b.amount.toString()} {DEMO_ASSET.symbol}
+            </span>
             <span className={styles.cost}>{formatXlm(b.cost)} XLM</span>
             <time className={styles.time} dateTime={b.closedAt}>
               {formatTime(b.closedAt)}

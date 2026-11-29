@@ -27,8 +27,9 @@ const TABS: { label: string; value: TabValue }[] = [
   { label: 'On-chain', value: 'onchain' },
 ];
 
-/** `wasm` is the sha256 of the deployed code; the native XLM SAC has none -
- *  it is built into the protocol rather than uploaded by us. */
+/** `wasm` is the hash the deploy script recorded for the code it installed;
+ *  the native XLM SAC has none - it is built into the protocol rather than
+ *  uploaded by us. */
 const CONTRACTS: { name: string; id: string; wasm?: string }[] = [
   {
     name: 'Compliance registry (shared by all assets)',
@@ -215,8 +216,12 @@ export function AssetDetailsModal({ onClose }: Props) {
                     ))}
                   </ul>
                   <p className={styles.sectionText}>
-                    Those hashes are the sha256 of the wasm in this repository. The explorer shows
-                    the hash the network stores for each contract — they match, so the code running
+                    Those hashes are the ones recorded in{' '}
+                    <code className={styles.inline}>deployments/testnet.json</code> when the code
+                    was installed. This page compares them with nothing. The explorer shows the hash
+                    the network stores for each contract, and{' '}
+                    <code className={styles.inline}>stellar contract build</code> on the repository
+                    gives the hash of the published code: when all three agree, the code running
                     here is the code that is published.
                   </p>
                   <h3 className={styles.subtitle}>Accounts</h3>
