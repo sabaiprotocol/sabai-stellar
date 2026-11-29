@@ -27,6 +27,20 @@ use soroban_sdk::{
 const BPS: i128 = 10_000;
 /// The commission can never exceed 30%.
 const MAX_COMMISSION_BPS: u32 = 3_000;
+/// Most orders the book carries at once.
+///
+/// Two limits meet here. The ids of open orders live in one vector in instance
+/// storage, which every call to this contract loads: unbounded, that vector
+/// lets one account make the market dearer for everyone and eventually
+/// unusable, at the price of listing one share at a time. And `orders` reads
+/// the whole book in one call, while a transaction may touch at most 100
+/// ledger entries - so a book of a hundred orders could no longer be read at
+/// all. 64 keeps the vector to half a kilobyte and leaves room for everything
+/// else a call reads. A market that outgrows it pages through an indexer.
+const MAX_OPEN_ORDERS: u32 = 64;
+/// Most open orders one seller may have, so the book's capacity cannot be
+/// taken up by a single address.
+const MAX_ORDERS_PER_SELLER: u32 = 10;
 
 #[contracttype]
 #[derive(Clone)]
@@ -42,8 +56,10 @@ pub enum DataKey {
     MaxRate,
     Available,
     NextOrderId,
-    /// Ids of currently open orders (the book is small - a PoC-scale index).
+    /// Ids of currently open orders, at most `MAX_OPEN_ORDERS` of them.
     OrderIds,
+    /// How many of those belong to one seller. Absent means none.
+    OpenOrders(Address),
     /// Open order by id (persistent - orders outlive instance archival).
     Order(u64),
 }
@@ -103,15 +119,40 @@ fn save_order(env: &Env, order: &Order) {
         .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
 }
 
-/// Remove the order record and drop its id from the open-orders index.
-fn delete_order(env: &Env, order_id: u64) {
-    env.storage().persistent().remove(&DataKey::Order(order_id));
+fn open_orders_of(env: &Env, seller: &Address) -> u32 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::OpenOrders(seller.clone()))
+        .unwrap_or(0)
+}
+
+/// Record a seller's open-order count, dropping the entry at zero so an
+/// address with nothing listed costs no rent.
+fn set_open_orders_of(env: &Env, seller: &Address, count: u32) {
+    let key = DataKey::OpenOrders(seller.clone());
+    if count == 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &count);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, access::PERSISTENT_TTL, access::PERSISTENT_TTL);
+    }
+}
+
+/// Remove the order record, drop its id from the open-orders index and give
+/// the seller their slot back.
+fn delete_order(env: &Env, order: &Order) {
+    env.storage().persistent().remove(&DataKey::Order(order.id));
     let ids: Vec<u64> = get(env, &DataKey::OrderIds);
-    if let Some(pos) = ids.first_index_of(order_id) {
+    if let Some(pos) = ids.first_index_of(order.id) {
         let mut ids = ids;
         ids.remove(pos);
         env.storage().instance().set(&DataKey::OrderIds, &ids);
     }
+    // Saturating: an order placed before the count existed was never counted.
+    let open = open_orders_of(env, &order.seller);
+    set_open_orders_of(env, &order.seller, open.saturating_sub(1));
 }
 
 #[contract]
@@ -186,6 +227,14 @@ impl AssetExchange {
         if rate < min_rate || rate > max_rate {
             panic_with_error!(&env, Error::RateOutOfBand);
         }
+        let mut ids: Vec<u64> = get(&env, &DataKey::OrderIds);
+        if ids.len() >= MAX_OPEN_ORDERS {
+            panic_with_error!(&env, Error::BookFull);
+        }
+        let open = open_orders_of(&env, &seller);
+        if open >= MAX_ORDERS_PER_SELLER {
+            panic_with_error!(&env, Error::TooManyOrders);
+        }
 
         // Escrow the shares. The token contract itself rejects the call if
         // the seller's balance is insufficient - no separate check needed.
@@ -211,9 +260,9 @@ impl AssetExchange {
         };
         save_order(&env, &order);
 
-        let mut ids: Vec<u64> = get(&env, &DataKey::OrderIds);
         ids.push_back(order_id);
         env.storage().instance().set(&DataKey::OrderIds, &ids);
+        set_open_orders_of(&env, &seller, open + 1);
         access::extend_instance_ttl(&env);
 
         events::OrderAdded {
@@ -290,7 +339,7 @@ impl AssetExchange {
 
         order.remaining -= amount;
         if order.remaining == 0 {
-            delete_order(&env, order_id);
+            delete_order(&env, &order);
         } else {
             save_order(&env, &order);
         }
@@ -377,8 +426,8 @@ impl AssetExchange {
 
     // Views
 
-    /// Every open order, oldest first. The PoC book is small enough to return
-    /// whole; a production deployment pages this through an indexer.
+    /// Every open order, oldest first. Bounded by `MAX_OPEN_ORDERS`, so the
+    /// whole book fits in one call.
     pub fn orders(env: Env) -> Vec<Order> {
         let ids: Vec<u64> = get(&env, &DataKey::OrderIds);
         let mut out = Vec::new(&env);
@@ -388,6 +437,21 @@ impl AssetExchange {
             }
         }
         out
+    }
+
+    /// How many open orders `seller` has, out of `max_orders_per_seller`.
+    pub fn open_orders(env: Env, seller: Address) -> u32 {
+        open_orders_of(&env, &seller)
+    }
+
+    /// Most orders the book carries at once.
+    pub fn max_open_orders(_env: Env) -> u32 {
+        MAX_OPEN_ORDERS
+    }
+
+    /// Most open orders one seller may have.
+    pub fn max_orders_per_seller(_env: Env) -> u32 {
+        MAX_ORDERS_PER_SELLER
     }
 
     /// A single open order, if it exists.
@@ -445,7 +509,7 @@ fn refund_and_close(env: &Env, order: &Order, by_admin: bool) {
         &order.seller,
         &order.remaining,
     );
-    delete_order(env, order.id);
+    delete_order(env, order);
     access::extend_instance_ttl(env);
 
     events::OrderClosed {

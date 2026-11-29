@@ -33,4 +33,8 @@ pub enum Error {
     /// would pay proceeds to a revoked address. Their escrow stays frozen
     /// until the KYC provider admits them again.
     SellerNotWhitelisted = 411,
+    /// The book already holds the most open orders it will carry.
+    BookFull = 412,
+    /// This seller already has the most open orders one address may have.
+    TooManyOrders = 413,
 }

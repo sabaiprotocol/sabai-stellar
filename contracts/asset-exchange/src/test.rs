@@ -796,3 +796,87 @@ fn listing_keeps_earned_income_and_pauses_the_accrual_on_escrowed_shares() {
         ROUND * 10 / SUPPLY + ROUND * 6 / SUPPLY + ROUND * 10 / SUPPLY
     );
 }
+
+// ---------------------------------------------------------------------------
+// The book is bounded
+// ---------------------------------------------------------------------------
+
+/// One address cannot take up the book: past its own limit it is refused,
+/// and a slot comes back when an order is cancelled or filled.
+#[test]
+fn a_seller_has_a_limited_number_of_open_orders() {
+    let env = Env::default();
+    let s = setup(&env);
+    let per_seller = s.exchange.max_orders_per_seller();
+    let seller = actor(&s, 50, 0);
+    let buyer = actor(&s, 0, 100 * PRICE);
+
+    let mut ids = soroban_sdk::Vec::<u64>::new(&env);
+    for _ in 0..per_seller {
+        ids.push_back(s.exchange.add_order(&seller, &1, &PRICE));
+    }
+    assert_eq!(s.exchange.open_orders(&seller), per_seller);
+    assert_eq!(
+        s.exchange.try_add_order(&seller, &1, &PRICE),
+        Err(code(413))
+    );
+    // Refused before anything moved: the share is still the seller's.
+    assert_eq!(s.shares.balance(&seller), 50 - per_seller as i128);
+
+    // Cancelling frees a slot...
+    s.exchange.close_order(&seller, &ids.get_unchecked(0));
+    assert_eq!(s.exchange.open_orders(&seller), per_seller - 1);
+    s.exchange.add_order(&seller, &1, &PRICE);
+
+    // ...and so does a complete fill.
+    s.exchange.swap_order(&buyer, &ids.get_unchecked(1), &1);
+    assert_eq!(s.exchange.open_orders(&seller), per_seller - 1);
+
+    // A partial fill does not: the order is still open.
+    let big = s.exchange.add_order(&seller, &5, &PRICE);
+    s.exchange.swap_order(&buyer, &big, &2);
+    assert_eq!(s.exchange.open_orders(&seller), per_seller);
+}
+
+/// Nor can any number of addresses grow the book without limit, which is what
+/// keeps the cost of every call to this contract flat.
+#[test]
+fn the_book_holds_a_limited_number_of_orders() {
+    let env = Env::default();
+    let s = setup(&env);
+    let capacity = s.exchange.max_open_orders();
+    let per_seller = s.exchange.max_orders_per_seller();
+
+    let mut placed = 0;
+    while placed < capacity {
+        let seller = actor(&s, per_seller as i128, 0);
+        for _ in 0..per_seller.min(capacity - placed) {
+            s.exchange.add_order(&seller, &1, &PRICE);
+            placed += 1;
+        }
+    }
+    assert_eq!(s.exchange.orders().len(), capacity);
+
+    let late = actor(&s, 1, 0);
+    assert_eq!(s.exchange.try_add_order(&late, &1, &PRICE), Err(code(412)));
+
+    // The operator clearing an order makes room again.
+    let first = s.exchange.orders().get(0).unwrap();
+    s.exchange.close_order_by(&s.admin, &first.id);
+    s.exchange.add_order(&late, &1, &PRICE);
+    assert_eq!(s.exchange.orders().len(), capacity);
+}
+
+/// Admin force-closing gives the seller their slot back too.
+#[test]
+fn a_forced_close_frees_the_sellers_slot() {
+    let env = Env::default();
+    let s = setup(&env);
+    let seller = actor(&s, 5, 0);
+    let id = s.exchange.add_order(&seller, &1, &PRICE);
+    assert_eq!(s.exchange.open_orders(&seller), 1);
+
+    s.exchange.close_order_by(&s.admin, &id);
+
+    assert_eq!(s.exchange.open_orders(&seller), 0);
+}
