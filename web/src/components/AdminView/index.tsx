@@ -88,7 +88,7 @@ export function AdminView() {
       .then(setState)
       .catch(() => {});
     fetchAllActivity()
-      .then(setFeed)
+      .then((batch) => setFeed(batch.items))
       .catch(() => setFeed((prev) => prev ?? []));
   }, []);
 

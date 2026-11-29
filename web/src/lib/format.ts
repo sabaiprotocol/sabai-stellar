@@ -2,22 +2,34 @@
 
 /** 1000000000n -> "100" ; 1234567n -> "0.1234567" (trailing zeros trimmed). */
 export function stroopsToXlm(stroops: bigint): string {
-  const whole = stroops / STROOPS_IN_XLM;
-  const frac = (stroops % STROOPS_IN_XLM).toString().padStart(7, '0').replace(/0+$/, '');
-  return frac ? `${whole}.${frac}` : whole.toString();
+  // The sign is split off first: BigInt division truncates toward zero and the
+  // remainder keeps the sign, so -1234567n would otherwise print "0.-1234567".
+  const sign = stroops < 0n ? '-' : '';
+  const abs = stroops < 0n ? -stroops : stroops;
+  const whole = abs / STROOPS_IN_XLM;
+  const frac = (abs % STROOPS_IN_XLM).toString().padStart(7, '0').replace(/0+$/, '');
+  return `${sign}${whole}${frac ? `.${frac}` : ''}`;
 }
 
-/** "120.5" -> 1205000000n ; null when the input is not a positive XLM amount. */
+/**
+ * "120.5" -> 1205000000n ; null when the input is not a positive XLM amount.
+ *
+ * Strict on purpose, because the result is signed for. Zero is refused: every
+ * contract entrypoint that takes an amount rejects it. More than seven decimals
+ * are refused rather than rounded, and so is a comma - "1,000" is one XLM to
+ * half the world and a thousand to the other half.
+ */
 export function xlmToStroops(input: string): bigint | null {
   const m = input.trim().match(/^(\d+)(?:\.(\d{1,7}))?$/);
   if (!m) return null;
-  const [, whole, frac = ''] = m;
-  return BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
+  const [, whole = '', frac = ''] = m;
+  const stroops = BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
+  return stroops > 0n ? stroops : null;
 }
 
 /** "100000" -> "100,000" ; "1234.5" -> "1,234.5". */
 export function formatAmount(value: string | number | bigint): string {
-  const [int, frac] = String(value).split('.');
+  const [int = '', frac] = String(value).split('.');
   const formatted = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return frac ? `${formatted}.${frac}` : formatted;
 }
@@ -71,6 +83,7 @@ export const CONTRACT_ERRORS: ContractErrors = {
   208: 'Invalid share supply configuration.',
   209: 'This asset was already issued — the share count is fixed and cannot be added to.',
   210: 'The legal terms need an issuing entity, a jurisdiction and a document URI.',
+  211: 'The rewards distributor is already connected to this token.',
   // asset-sale
   301: 'The sale is currently disabled by the administrator.',
   302: 'Invalid amount — must be a positive whole number of shares.',
@@ -95,11 +108,14 @@ export const CONTRACT_ERRORS: ContractErrors = {
   409: 'Amount overflow.',
   410: 'Invalid exchange configuration.',
   411: 'The seller of this order is no longer cleared to trade, so it cannot be filled.',
+  412: 'The order book is full right now.',
+  413: 'You already have the maximum number of open orders.',
   // rewards-distributor
   501: 'There is nothing to claim on this address right now.',
   502: 'Invalid amount — must be a positive whole number.',
   503: 'Amount overflow.',
   504: 'This wallet is suspended by the compliance provider. Rent keeps accruing and can be claimed once the suspension is lifted.',
+  505: 'Income cannot be distributed until the share token is connected to the distributor.',
   // governance, shared by all five contracts
   901: 'This wallet holds neither the admin nor the operator role on this contract.',
   902: 'There is no admin handover waiting to be accepted.',
@@ -112,14 +128,20 @@ const CONTRACT_CODE = /Error\(Contract, #(\d+)\)/;
  * Anything thrown on the write path -> one sentence a user can act on.
  * Simulation failures carry the contract error as `Error(Contract, #306)`;
  * everything unrecognised falls through truncated rather than hidden.
+ *
+ * A contract code is looked for first. A failed simulation drags the host's
+ * diagnostic events along with it, and those routinely contain "balance" or
+ * "denied" - matching the loose patterns first would report a KYC refusal as
+ * a declined signature.
  */
 export function txErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
-  if (DECLINED.test(raw)) return 'Signature request was declined in Freighter.';
 
   const code = raw.match(CONTRACT_CODE);
-  const known = code && CONTRACT_ERRORS[Number(code[1])];
+  const known = code ? CONTRACT_ERRORS[Number(code[1])] : undefined;
   if (known) return known;
+
+  if (DECLINED.test(raw)) return 'Signature request was declined in Freighter.';
 
   if (/insufficient|balance/i.test(raw)) {
     return 'Not enough testnet XLM to complete this transaction.';

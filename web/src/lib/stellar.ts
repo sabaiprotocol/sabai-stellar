@@ -1,15 +1,19 @@
-﻿import { Client as AssetSaleClient } from '@sabai/bindings-asset-sale';
+import { Client as AssetSaleClient } from '@sabai/bindings-asset-sale';
 import { Client as ExchangeClient, type Order } from '@sabai/bindings-exchange';
 import { Client as RegistryClient } from '@sabai/bindings-registry';
 import { Client as RewardsClient } from '@sabai/bindings-rewards';
 import { Client as ShareTokenClient, type Terms } from '@sabai/bindings-share-token';
+import { rpc } from '@stellar/stellar-sdk';
 import deployment from '../../../deployments/testnet.json';
+import { HORIZON_URL, NETWORK_PASSPHRASE, RPC_URL } from '../config/network';
 
-export const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
-export const RPC_URL = 'https://soroban-testnet.stellar.org';
-export const HORIZON_URL = 'https://horizon-testnet.stellar.org';
-export const EXPLORER = 'https://stellar.expert/explorer/testnet';
-export const FRIENDBOT_URL = 'https://friendbot.stellar.org';
+export {
+  EXPLORER,
+  FRIENDBOT_URL,
+  HORIZON_URL,
+  NETWORK_PASSPHRASE,
+  RPC_URL,
+} from '../config/network';
 
 export const DEPLOYMENT = deployment;
 
@@ -26,53 +30,44 @@ export function hasConsoleAccess(address: string | null): boolean {
   return address === DEPLOYMENT.accounts.operator || address === DEPLOYMENT.accounts.admin;
 }
 
-type SignTransaction = NonNullable<
-  ConstructorParameters<typeof AssetSaleClient>[0]['signTransaction']
->;
+/** Build on first use, then hand back the same instance. */
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | undefined;
+  return () => {
+    made ??= { value: make() };
+    return made.value;
+  };
+}
 
-/**
- * Sale-contract client. Without a wallet it still serves view calls -
- * simulations then run from the admin account recorded in the deployment.
+export const rpcServer = once(() => new rpc.Server(RPC_URL));
+
+/*
+ * One client per contract, shared by every caller.
+ *
+ * No `publicKey`, on purpose. Given one, the bindings fetch that account
+ * before every simulation to learn its sequence number - a round trip a view
+ * has no use for. Without it they simulate from the all-zero account, which
+ * is all a read needs. Writes do not go through these methods at all: lib/tx
+ * builds, pads and submits them, and takes only the argument encoding from
+ * the client's contract spec (lib/calls).
  */
-export function saleClient(publicKey?: string, signTransaction?: SignTransaction) {
-  return new AssetSaleClient({
-    contractId: deployment.contracts.assetSale,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    rpcUrl: RPC_URL,
-    publicKey: publicKey ?? deployment.accounts.admin,
-    signTransaction,
-  });
-}
+const network = { networkPassphrase: NETWORK_PASSPHRASE, rpcUrl: RPC_URL };
 
-export function shareClient() {
-  return new ShareTokenClient({
-    contractId: deployment.contracts.shareToken,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    rpcUrl: RPC_URL,
-    publicKey: deployment.accounts.admin,
-  });
-}
-
-/** Rewards-distributor client (views without a wallet, claim with one). */
-export function rewardsClient(publicKey?: string, signTransaction?: SignTransaction) {
-  return new RewardsClient({
-    contractId: deployment.contracts.rewards,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    rpcUrl: RPC_URL,
-    publicKey: publicKey ?? deployment.accounts.admin,
-    signTransaction,
-  });
-}
-
-/** Secondary-market client (views without a wallet, orders with one). */
-export function exchangeClient() {
-  return new ExchangeClient({
-    contractId: deployment.contracts.exchange,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    rpcUrl: RPC_URL,
-    publicKey: deployment.accounts.admin,
-  });
-}
+export const saleClient = once(
+  () => new AssetSaleClient({ ...network, contractId: deployment.contracts.assetSale }),
+);
+export const shareClient = once(
+  () => new ShareTokenClient({ ...network, contractId: deployment.contracts.shareToken }),
+);
+export const rewardsClient = once(
+  () => new RewardsClient({ ...network, contractId: deployment.contracts.rewards }),
+);
+export const exchangeClient = once(
+  () => new ExchangeClient({ ...network, contractId: deployment.contracts.exchange }),
+);
+export const registryClient = once(
+  () => new RegistryClient({ ...network, contractId: deployment.contracts.registry }),
+);
 
 export type { Order };
 
@@ -114,16 +109,19 @@ export interface SaleState {
   available: boolean;
   /** The platform's cut of the price, in basis points. */
   commissionBps: number;
+  /** How far below the price the buyback pool pays, in basis points. */
+  buybackDiscountBps: number;
 }
 
 export async function fetchSaleState(): Promise<SaleState> {
   const sale = saleClient();
-  const [price, remaining, forSale, available, commission] = await Promise.all([
+  const [price, remaining, forSale, available, commission, discount] = await Promise.all([
     sale.price(),
     sale.remaining(),
     sale.available_for_purchase(),
     sale.available(),
     sale.commission_bps(),
+    sale.buyback_discount_bps(),
   ]);
   return {
     priceStroops: price.result,
@@ -131,22 +129,13 @@ export async function fetchSaleState(): Promise<SaleState> {
     forSale: forSale.result,
     available: available.result,
     commissionBps: commission.result,
+    buybackDiscountBps: discount.result,
   };
 }
 
 export async function fetchShareBalance(address: string): Promise<bigint> {
   const tx = await shareClient().balance({ id: address });
   return tx.result;
-}
-
-/** Compliance registry client - views only, no wallet needed. */
-export function registryClient() {
-  return new RegistryClient({
-    contractId: deployment.contracts.registry,
-    networkPassphrase: NETWORK_PASSPHRASE,
-    rpcUrl: RPC_URL,
-    publicKey: deployment.accounts.admin,
-  });
 }
 
 export interface GateStatus {
@@ -183,6 +172,16 @@ export async function fetchGateStatus(address: string): Promise<GateStatus> {
 /** XLM (stroops) the sale contract holds for buybacks. */
 export async function fetchBuybackPool(): Promise<bigint> {
   const tx = await saleClient().buyback_pool();
+  return tx.result;
+}
+
+/**
+ * What the pool pays for `shares` right now, asked of the contract itself.
+ * `sell` runs this same function, so a quote read here is the amount paid as
+ * long as the price has not moved in between - and `min_payout` covers that.
+ */
+export async function fetchBuybackQuote(shares: bigint): Promise<bigint> {
+  const tx = await saleClient().buyback_quote({ amount: shares });
   return tx.result;
 }
 
@@ -318,14 +317,32 @@ export async function fetchRewards(address: string): Promise<RewardsState> {
   };
 }
 
-/** XLM balance via Horizon; null when the account is not funded yet. */
-export async function fetchXlmBalance(address: string): Promise<string | null> {
-  const res = await fetch(`${HORIZON_URL}/accounts/${address}`, {
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null && key in value
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * XLM balance via Horizon; null when the account is not funded yet.
+ *
+ * Only a 404 means that. Horizon answering 429 or 503 says nothing about the
+ * account, and reading it as "unfunded" would offer friendbot to a wallet that
+ * holds ten thousand XLM - so every other failure is thrown.
+ */
+export async function fetchXlmBalance(
+  address: string,
+  fetcher: typeof fetch = fetch,
+): Promise<string | null> {
+  const res = await fetcher(`${HORIZON_URL}/accounts/${address}`, {
     headers: { Accept: 'application/json' },
   });
-  if (!res.ok) return null;
-  const data = (await res.json()) as {
-    balances: { asset_type: string; balance: string }[];
-  };
-  return data.balances.find((b) => b.asset_type === 'native')?.balance ?? null;
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Horizon answered ${res.status} for the account balance`);
+  const balances = field(await res.json(), 'balances');
+  if (!Array.isArray(balances)) throw new Error('Horizon returned an account without balances');
+  const native = balances.find((b: unknown) => field(b, 'asset_type') === 'native');
+  const balance = field(native, 'balance');
+  if (typeof balance !== 'string') throw new Error('Horizon returned no native balance');
+  return balance;
 }

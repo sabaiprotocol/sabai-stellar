@@ -17,7 +17,7 @@ export function RecentPurchases() {
     let cancelled = false;
     const load = () => {
       fetchRecentBuys()
-        .then((b) => !cancelled && setBuys(b))
+        .then((b) => !cancelled && setBuys(b.items))
         .catch(() => !cancelled && setBuys((prev) => prev ?? []));
     };
     load();

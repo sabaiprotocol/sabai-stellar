@@ -1,0 +1,200 @@
+import * as sale from '@sabai/bindings-asset-sale';
+import * as exchange from '@sabai/bindings-exchange';
+import * as registry from '@sabai/bindings-registry';
+import * as rewards from '@sabai/bindings-rewards';
+import * as shareToken from '@sabai/bindings-share-token';
+import { describe, expect, it } from 'vitest';
+import {
+  buybackQuote,
+  CONTRACT_ERRORS,
+  formatAmount,
+  formatXlm,
+  shortAddress,
+  stroopsToXlm,
+  txErrorMessage,
+  xlmToStroops,
+} from './format';
+
+describe('stroopsToXlm', () => {
+  it.each([
+    [0n, '0'],
+    [1n, '0.0000001'],
+    [1_234_567n, '0.1234567'],
+    [10_000_000n, '1'],
+    [1_000_000_000n, '100'],
+    [1_205_000_000n, '120.5'],
+    [10_000_001n, '1.0000001'],
+    [123_456_789_012_345_678_901_234n, '12345678901234567.8901234'],
+  ])('%d stroops -> %s', (stroops, xlm) => {
+    expect(stroopsToXlm(stroops)).toBe(xlm);
+  });
+
+  it('keeps the sign in front of the whole number', () => {
+    expect(stroopsToXlm(-1_234_567n)).toBe('-0.1234567');
+    expect(stroopsToXlm(-1_205_000_000n)).toBe('-120.5');
+    expect(stroopsToXlm(-10_000_000n)).toBe('-1');
+  });
+});
+
+describe('xlmToStroops', () => {
+  it.each([
+    ['1', 10_000_000n],
+    ['120.5', 1_205_000_000n],
+    ['0.0000001', 1n],
+    ['  50  ', 500_000_000n],
+    ['007', 70_000_000n],
+    ['12345678901234567.8901234', 123_456_789_012_345_678_901_234n],
+  ])('%j -> %d', (input, stroops) => {
+    expect(xlmToStroops(input)).toBe(stroops);
+  });
+
+  it.each([
+    ['', 'empty'],
+    ['   ', 'blank'],
+    ['0', 'zero'],
+    ['0.0', 'zero with decimals'],
+    ['0.0000000', 'zero at full precision'],
+    ['-5', 'negative'],
+    ['+5', 'explicit sign'],
+    ['1.12345678', 'eight decimals'],
+    ['120,5', 'comma decimal'],
+    ['1,000', 'comma thousands'],
+    ['1.', 'dangling point'],
+    ['.5', 'missing whole part'],
+    ['1e3', 'exponent'],
+    ['1 000', 'inner space'],
+    ['abc', 'not a number'],
+    ['0x10', 'hex'],
+  ])('rejects %j (%s)', (input) => {
+    expect(xlmToStroops(input)).toBeNull();
+  });
+
+  it('round-trips through stroopsToXlm', () => {
+    for (const stroops of [1n, 9_999_999n, 10_000_000n, 1_205_000_000n, 987_654_321_987n]) {
+      expect(xlmToStroops(stroopsToXlm(stroops))).toBe(stroops);
+    }
+  });
+});
+
+describe('formatAmount / formatXlm', () => {
+  it('groups thousands and leaves the fraction alone', () => {
+    expect(formatAmount('100000')).toBe('100,000');
+    expect(formatAmount('1234.5678')).toBe('1,234.5678');
+    expect(formatAmount(999)).toBe('999');
+    expect(formatAmount(1_000_000n)).toBe('1,000,000');
+    expect(formatAmount('-100000')).toBe('-100,000');
+  });
+
+  it('formats stroops as grouped XLM', () => {
+    expect(formatXlm(1_000_000_000_000n)).toBe('100,000');
+    expect(formatXlm(12_345_678_900n)).toBe('1,234.56789');
+  });
+});
+
+describe('shortAddress', () => {
+  it('keeps the first and last four characters', () => {
+    expect(shortAddress('GDGDXKNKTBLG7Q6AXIVPXY7VAUB4BQDLQS7CPBKDRPJPDWFMQPD43B4D')).toBe(
+      'GDGD…3B4D',
+    );
+  });
+});
+
+describe('buybackQuote', () => {
+  // contracts/asset-sale/src/lib.rs `buyback_quote`:
+  //   amount * price * (10_000 - discount_bps) / 10_000, integer division.
+  it.each([
+    // price, shares, discount bps, expected payout
+    [1_000_000_000n, 1n, 500, 950_000_000n],
+    [1_000_000_000n, 7n, 500, 6_650_000_000n],
+    [1_000_000_000n, 1n, 0, 1_000_000_000n],
+    [1_000_000_000n, 1n, 3_000, 700_000_000n],
+    [1_000_000_000n, 1_000n, 500, 950_000_000_000n],
+  ])('price %d x %d shares at %d bps -> %d', (price, shares, bps, payout) => {
+    expect(buybackQuote(price, shares, bps)).toBe(payout);
+  });
+
+  it('rounds down, as the contract does, so the pool is never short', () => {
+    // 3 * 1_000_000_001 = 3_000_000_003; * 9_500 = 28_500_000_028_500; / 10_000 = 2_850_000_002.85
+    expect(buybackQuote(1_000_000_001n, 3n, 500)).toBe(2_850_000_002n);
+    // 1 * 1 * 9_999 / 10_000 = 0.9999
+    expect(buybackQuote(1n, 1n, 1)).toBe(0n);
+  });
+
+  it('applies the discount to the gross, not per share', () => {
+    // Per share this would be 3 * floor(0.95) = 0; the contract pays floor(2.85) = 2.
+    expect(buybackQuote(1n, 3n, 500)).toBe(2n);
+  });
+});
+
+describe('txErrorMessage', () => {
+  const simulationFailure = (code: number) =>
+    new Error(
+      `Simulation failed: HostError: Error(Contract, #${code})\n\nEvent log (newest first):`,
+    );
+
+  it.each(Object.keys(CONTRACT_ERRORS).map(Number))(
+    'turns contract error #%d into its own sentence',
+    (code) => {
+      expect(txErrorMessage(simulationFailure(code))).toBe(CONTRACT_ERRORS[code]);
+    },
+  );
+
+  it('has a sentence for every code the generated bindings declare', () => {
+    const declared = [sale, exchange, registry, rewards, shareToken].flatMap((binding) => [
+      ...Object.keys(binding.Errors),
+      ...Object.keys(binding.AccessError),
+    ]);
+    expect(declared.length).toBeGreaterThan(0);
+    for (const code of declared) {
+      expect(CONTRACT_ERRORS[Number(code)], `contract error #${code}`).toEqual(expect.any(String));
+    }
+  });
+
+  it('covers the codes added with the bounded order book and the rewards hook', () => {
+    expect(txErrorMessage(simulationFailure(412))).toBe('The order book is full right now.');
+    expect(txErrorMessage(simulationFailure(413))).toBe(
+      'You already have the maximum number of open orders.',
+    );
+    expect(txErrorMessage(simulationFailure(211))).toBe(
+      'The rewards distributor is already connected to this token.',
+    );
+    expect(txErrorMessage(simulationFailure(505))).toBe(
+      'Income cannot be distributed until the share token is connected to the distributor.',
+    );
+  });
+
+  it('lets a contract code win over the loose "declined" and "balance" patterns', () => {
+    const noisy = new Error(
+      'Simulation failed: HostError: Error(Contract, #306)\n' +
+        'Event log: ["transfer denied", "insufficient balance", "request rejected"]',
+    );
+    expect(txErrorMessage(noisy)).toBe(CONTRACT_ERRORS[306]);
+  });
+
+  it('reports a declined signature', () => {
+    expect(txErrorMessage(new Error('The user rejected this request.'))).toBe(
+      'Signature request was declined in Freighter.',
+    );
+    expect(txErrorMessage('User declined access')).toBe(
+      'Signature request was declined in Freighter.',
+    );
+  });
+
+  it('reads an unknown contract code as a balance problem only when the text says so', () => {
+    // #10 is the native asset contract's "balance is not sufficient", not one of ours.
+    expect(
+      txErrorMessage(new Error('HostError: Error(Contract, #10) balance is not sufficient')),
+    ).toBe('Not enough testnet XLM to complete this transaction.');
+    expect(txErrorMessage(new Error('HostError: Error(Contract, #77)'))).toBe(
+      'HostError: Error(Contract, #77)',
+    );
+  });
+
+  it('passes anything else through, truncated', () => {
+    expect(txErrorMessage(new Error('RPC unreachable'))).toBe('RPC unreachable');
+    const long = 'x'.repeat(500);
+    const message = txErrorMessage(long);
+    expect(message).toHaveLength(221);
+    expect(message.endsWith('…')).toBe(true);
+  });
+});

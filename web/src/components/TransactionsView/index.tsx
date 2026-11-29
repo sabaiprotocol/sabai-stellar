@@ -214,7 +214,7 @@ export function TransactionsView() {
   const load = useCallback(() => {
     if (!address) return;
     fetchActivity(address)
-      .then(setRecords)
+      .then((batch) => setRecords(batch.items))
       .catch(() => setRecords((prev) => prev ?? []));
   }, [address]);
 
