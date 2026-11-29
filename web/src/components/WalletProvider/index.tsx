@@ -8,24 +8,37 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AccountModal } from '@/components/AccountModal';
 import { ConnectModal } from '@/components/ConnectModal';
-import { connectFreighter, isFreighterInstalled, restoreFreighter, TESTNET } from '@/lib/freighter';
+import { STORAGE_KEYS } from '@/config/storage';
+import {
+  connectFreighter,
+  isFreighterInstalled,
+  restoreFreighter,
+  watchFreighter,
+} from '@/lib/freighter';
+import {
+  CONNECTING,
+  NO_SESSION,
+  type Session,
+  sessionAfter,
+  sessionFor,
+  type WalletStatus,
+} from '@/lib/session';
 import { fetchShareBalance, fetchXlmBalance } from '@/lib/stellar';
 
-/** localStorage flag: the user connected before, so restore silently on load. */
-const CONNECTED_KEY = 'slr1-wallet';
+export type { WalletStatus };
 
 /** useLayoutEffect on the client (flips UI into the "restoring" state before
  *  the first paint, so nothing flashes), plain useEffect during prerender. */
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-export type WalletStatus = 'disconnected' | 'connecting' | 'wrong-network' | 'connected';
-
 interface WalletContextValue {
   status: WalletStatus;
+  /** Set only while connected on the right network. */
   address: string | null;
   network: string | null;
   /** null = not checked yet, false = extension missing */
@@ -57,10 +70,27 @@ export function useWallet(): WalletContextValue {
   return ctx;
 }
 
+/** The flag that makes the next page load restore the session silently. */
+const remembered = {
+  get(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.wallet) === 'freighter';
+    } catch {
+      return false;
+    }
+  },
+  set(on: boolean): void {
+    try {
+      if (on) localStorage.setItem(STORAGE_KEYS.wallet, 'freighter');
+      else localStorage.removeItem(STORAGE_KEYS.wallet);
+    } catch {
+      /* private mode - the session just won't survive a refresh */
+    }
+  },
+};
+
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<WalletStatus>('disconnected');
-  const [address, setAddress] = useState<string | null>(null);
-  const [network, setNetwork] = useState<string | null>(null);
+  const [session, setSession] = useState<Session>(NO_SESSION);
   const [installed, setInstalled] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -68,6 +98,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(false);
   const [xlmBalance, setXlmBalance] = useState<string | null>(null);
   const [shareBalance, setShareBalance] = useState<bigint | null>(null);
+  const { status, address, network } = session;
+
+  /**
+   * Counts every attempt to change the session. Connecting, restoring and
+   * switching each wait on the extension, and the user can start another - or
+   * disconnect - before the first answers. An answer is applied only if no
+   * later attempt has begun, so a slow restore can never overwrite the account
+   * the user picked in the meantime.
+   */
+  const attempt = useRef(0);
 
   // Detect the extension right after page load, so by the time the user
   // opens the modal the answer is usually already known (no button pop-in).
@@ -81,38 +121,31 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   // header chip and the two-column layout render as skeletons instead of
   // flashing the disconnected UI and jumping a moment later.
   useIsoLayoutEffect(() => {
-    let cancelled = false;
-    try {
-      if (localStorage.getItem(CONNECTED_KEY) !== 'freighter') return;
-    } catch {
-      return;
-    }
+    if (!remembered.get()) return;
+    const id = ++attempt.current;
     setRestoring(true);
-    setStatus('connecting');
+    setSession(CONNECTING);
     restoreFreighter().then((result) => {
-      if (cancelled) return;
+      // Whatever superseded this attempt has taken the flag down itself.
+      if (attempt.current !== id) return;
       setRestoring(false);
       if (!result.ok) {
-        try {
-          localStorage.removeItem(CONNECTED_KEY);
-        } catch {
-          /* ignore */
-        }
-        setStatus('disconnected');
+        remembered.set(false);
+        setSession(NO_SESSION);
         return;
       }
-      setNetwork(result.network);
-      if (result.network !== TESTNET) {
-        setStatus('wrong-network');
-        return;
-      }
-      setAddress(result.address);
-      setStatus('connected');
+      setSession(sessionFor(result.address, result.network));
     });
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  // Follow the extension while a session is live: the account or network can
+  // change there without this page being told, and a transaction built for
+  // the old account would be offered to the new one to sign.
+  const live = status === 'connected' || status === 'wrong-network';
+  useEffect(() => {
+    if (!live) return;
+    return watchFreighter((seen) => setSession((current) => sessionAfter(current, seen)));
+  }, [live]);
 
   // undefined from a rejected read means "still unknown", which is not the same
   // as Horizon answering that the account holds nothing - a network blip must
@@ -128,7 +161,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     return xlm ?? null;
   }, [address]);
 
+  // A new address starts from nothing known, never from the previous
+  // wallet's numbers.
   useEffect(() => {
+    setXlmBalance(null);
+    setShareBalance(null);
     refreshBalances();
   }, [refreshBalances]);
 
@@ -144,69 +181,53 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const openAccountModal = useCallback(() => setAccountOpen(true), []);
 
-  /** Local sign-out: drop the session and the balances. Freighter has no
-   *  "revoke" API - the site stays allowed there, so reconnecting is one
-   *  click and needs no popup. */
+  /** Local sign-out. Freighter has no "revoke" API - the site stays allowed
+   *  there, so reconnecting is one click and needs no popup. */
   const disconnect = useCallback(() => {
-    try {
-      localStorage.removeItem(CONNECTED_KEY);
-    } catch {
-      /* private mode - nothing was stored anyway */
-    }
+    attempt.current++;
+    setRestoring(false);
+    remembered.set(false);
     setAccountOpen(false);
-    setAddress(null);
-    setNetwork(null);
-    setXlmBalance(null);
-    setShareBalance(null);
     setError(null);
-    setStatus('disconnected');
+    setSession(NO_SESSION);
   }, []);
 
   const connect = useCallback(async () => {
-    setStatus('connecting');
+    const id = ++attempt.current;
+    setRestoring(false);
+    setSession(CONNECTING);
     setError(null);
     const result = await connectFreighter();
+    if (attempt.current !== id) return;
     if (!result.ok) {
-      setStatus('disconnected');
+      setSession(NO_SESSION);
       setError(result.message);
       return;
     }
-    try {
-      localStorage.setItem(CONNECTED_KEY, 'freighter');
-    } catch {
-      /* private mode - the session just won't survive a refresh */
-    }
-    setNetwork(result.network);
-    if (result.network !== TESTNET) {
-      setStatus('wrong-network');
-      return;
-    }
-    setAddress(result.address);
+    remembered.set(true);
     // The modal notices 'connected' and closes itself through its exit
     // animation - do not unmount it abruptly here.
-    setStatus('connected');
+    setSession(sessionFor(result.address, result.network));
   }, []);
 
   /** Freighter's access prompt lets the user pick a different account -
    *  that is the whole "switch wallet" flow (there is no account API). */
   const switchWallet = useCallback(async () => {
+    const id = ++attempt.current;
+    setError(null);
     const result = await connectFreighter();
+    if (attempt.current !== id) return;
     if (!result.ok) {
+      // Declined: the session the user already had is still the right one.
       setError(result.message);
       return;
     }
+    const next = sessionFor(result.address, result.network);
     setAccountOpen(false);
-    setNetwork(result.network);
-    if (result.network !== TESTNET) {
-      setStatus('wrong-network');
-      return;
-    }
-    // Clear the previous account's balances so the header never shows one
-    // wallet's numbers next to another wallet's address.
-    setXlmBalance(null);
-    setShareBalance(null);
-    setAddress(result.address);
-    setStatus('connected');
+    setSession(next);
+    // On the wrong network there is no address any more, and so no account
+    // sheet to say why. The connect modal is where that notice lives.
+    if (next.status === 'wrong-network') setModalOpen(true);
   }, []);
 
   const value = useMemo(

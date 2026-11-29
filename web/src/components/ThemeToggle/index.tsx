@@ -1,9 +1,8 @@
 ﻿'use client';
 
 import { useEffect, useState } from 'react';
+import { STORAGE_KEYS } from '@/config/storage';
 import styles from './ThemeToggle.module.scss';
-
-const STORAGE_KEY = 'slr1-theme';
 
 export function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -25,7 +24,7 @@ export function ThemeToggle() {
     setDark(next);
     document.documentElement.classList.toggle('dark', next);
     try {
-      localStorage.setItem(STORAGE_KEY, next ? 'dark' : 'light');
+      localStorage.setItem(STORAGE_KEYS.theme, next ? 'dark' : 'light');
     } catch {
       /* private mode - theme just won't persist */
     }

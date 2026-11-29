@@ -5,6 +5,7 @@ import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { Sidebar } from '@/components/Sidebar';
 import { WalletProvider } from '@/components/WalletProvider';
+import { STORAGE_KEYS } from '@/config/storage';
 import '@/styles/global.scss';
 
 const inter = localFont({
@@ -51,7 +52,7 @@ export const metadata: Metadata = {
 };
 
 /** Applies the saved theme and sidebar mode before first paint - no flash. */
-const themeInit = `try{var c=document.documentElement.classList;if(localStorage.getItem('slr1-theme')==='dark'){c.add('dark')}if(localStorage.getItem('slr1-sidebar')==='slim'){c.add('sidebar-slim')}}catch(e){}`;
+const themeInit = `try{var c=document.documentElement.classList;if(localStorage.getItem(${JSON.stringify(STORAGE_KEYS.theme)})==='dark'){c.add('dark')}if(localStorage.getItem(${JSON.stringify(STORAGE_KEYS.sidebar)})==='slim'){c.add('sidebar-slim')}}catch(e){}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

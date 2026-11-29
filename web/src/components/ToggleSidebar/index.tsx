@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/UI/Icon';
+import { STORAGE_KEYS } from '@/config/storage';
 import styles from './ToggleSidebar.module.scss';
-
-const STORAGE_KEY = 'slr1-sidebar';
 
 /** Collapses the sidebar to an icon rail. The mode lives as a `sidebar-slim`
  *  class on <html>, applied pre-paint from localStorage, so Sidebar, Header
@@ -21,7 +20,7 @@ export function ToggleSidebar({ className = '' }: { className?: string }) {
     setSlim(next);
     document.documentElement.classList.toggle('sidebar-slim', next);
     try {
-      localStorage.setItem(STORAGE_KEY, next ? 'slim' : 'full');
+      localStorage.setItem(STORAGE_KEYS.sidebar, next ? 'slim' : 'full');
     } catch {
       /* private mode - the preference just won't persist */
     }
