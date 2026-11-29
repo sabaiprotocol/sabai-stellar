@@ -1,0 +1,71 @@
+name: dependencies
+
+# What has a newer version available, once a week, written to the run's
+# summary page. A report and nothing more: no pull request is opened and
+# nothing is committed. Upgrades are made by hand, one reviewed change at a
+# time - the contracts' wasm hashes, and with them the verifiable deployment,
+# move with every dependency.
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: outdated dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # Installed so `npm outdated` can compare what is installed, not only
+      # what is declared. No install scripts: this job only reads versions.
+      - run: npm ci --ignore-scripts
+
+      # `npm outdated` exits 1 whenever anything is behind, which is the
+      # normal case for a report, so its status is not the job's.
+      - name: npm outdated
+        run: |
+          set -uo pipefail
+          report=$(npm outdated --workspaces --include-workspace-root 2>&1)
+          {
+            echo '## npm outdated'
+            echo
+            if [ -z "${report}" ]; then
+              echo 'Every npm dependency is at its latest version.'
+            else
+              echo '```'
+              echo "${report}"
+              echo '```'
+            fi
+            echo
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - uses: ./.github/actions/contract-toolchain
+        with:
+          stellar-cli: 'false'
+
+      # --dry-run changes nothing; --verbose also lists the dependencies held
+      # back by a version requirement, with the version that is available.
+      - name: cargo update --dry-run
+        working-directory: contracts
+        run: |
+          set -euo pipefail
+          report=$(cargo update --dry-run --verbose 2>&1)
+          {
+            echo '## cargo update --dry-run (contracts/)'
+            echo
+            echo '```'
+            echo "${report}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
