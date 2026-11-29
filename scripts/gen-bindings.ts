@@ -1,7 +1,12 @@
 /**
  * Generates TypeScript bindings for every contract from the built wasm.
  * Output is committed under packages/bindings/ so the frontend builds without
- * a Rust toolchain. Re-run after ANY contract interface change.
+ * a Rust toolchain. Re-run after ANY contract interface change:
+ *
+ *   npm run bindings
+ *
+ * The contracts are built first, as the testnet set (`npm run build:contracts`),
+ * so the registry's bindings include the demo-only `register` the dApp calls.
  *
  * Four things are fixed up after generation. Every one of them is a property of
  * the CLI's template rather than of this project, so they come back on every
@@ -12,33 +17,96 @@
  *    single SDK copy; two copies mean duplicate XDR types in the bundle and
  *    instanceof checks that quietly fail.
  * 2. It pins its own TypeScript too, and that range does not include the one
- *    the repo uses. npm then installs a second compiler under each package and
- *    the committed dist/ is built by a different tsc than the rest of the repo
- *    typechecks with - the same problem rust-toolchain.toml solves for wasm.
+ *    the repo uses. npm would then install a second compiler under each package
+ *    and the committed dist/ would be built by a different tsc than the rest of
+ *    the repo typechecks with - the same problem rust-toolchain.toml solves for
+ *    wasm.
  * 3. Its tsconfig omits `rootDir` while emitting to dist/, which TypeScript 6
  *    reports as an error. It also carries ~90 lines of commented-out template
  *    options; five copies of that is 450 lines of noise in a repo a reviewer
  *    reads.
  * 4. It writes a boilerplate README about publishing to npm and futurenet. It
  *    is not about this project, so it goes.
+ *
+ * Nothing is installed. The bindings are workspaces whose dependencies are
+ * already in package-lock.json; if a regeneration asks for anything the lock
+ * file does not record, this stops and says so instead of rewriting the lock
+ * file behind the reviewer's back. Each package is then compiled to dist/ with
+ * the repository's own tsc - no npm subprocess, no shell.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { buildContracts, ROOT, stellar, WASM_DIR } from './lib.ts';
+import {
+  bindingsPackage,
+  buildContracts,
+  CONTRACTS,
+  ROOT,
+  runScript,
+  stellar,
+  wasmPath,
+} from './lib.ts';
 
-const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+/** A JSON object, as far as this script needs to know. */
+type JsonObject = Record<string, unknown>;
 
-const ROOT_PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
-/** Single source of truth for the SDK range, so a bump in the web app cannot
- *  be undone by the next binding regeneration. */
-const STELLAR_SDK_VERSION: string = JSON.parse(
-  readFileSync(join(ROOT, 'web', 'package.json'), 'utf8'),
-).dependencies['@stellar/stellar-sdk'];
+/** A JSON file that has to hold an object. */
+export function readJsonObject(path: string): JsonObject {
+  const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  if (!isObject(parsed)) throw new Error(`${path} does not hold a JSON object`);
+  return parsed;
+}
 
-/** Likewise for the compiler: one tsc for the whole repo. */
-const TYPESCRIPT_VERSION: string = ROOT_PKG.devDependencies.typescript;
+/** A dependency map (`{ name: range }`) inside a manifest; empty when absent. */
+export function dependencyMap(manifest: JsonObject, field: string): Record<string, string> {
+  const value = manifest[field];
+  if (value === undefined) return {};
+  if (!isObject(value)) throw new Error(`"${field}" is not an object`);
+  const map: Record<string, string> = {};
+  for (const [name, range] of Object.entries(value)) {
+    if (typeof range !== 'string') throw new Error(`"${field}.${name}" is not a version range`);
+    map[name] = range;
+  }
+  return map;
+}
+
+/** One version range a manifest has to declare. */
+function requiredRange(manifest: JsonObject, field: string, name: string, file: string): string {
+  const range = dependencyMap(manifest, field)[name];
+  if (!range) throw new Error(`${file} declares no ${field}.${name}`);
+  return range;
+}
+
+/**
+ * Where a generated package's dependencies disagree with what package-lock.json
+ * records for that workspace, as one line each. Empty when they agree.
+ */
+export function lockDrift(
+  name: string,
+  manifest: JsonObject,
+  lockEntry: JsonObject | undefined,
+): string[] {
+  if (!lockEntry) return [`${name} is not in package-lock.json`];
+  const drift: string[] = [];
+  for (const field of ['dependencies', 'devDependencies']) {
+    const wanted = dependencyMap(manifest, field);
+    const locked = dependencyMap(lockEntry, field);
+    for (const dep of new Set([...Object.keys(wanted), ...Object.keys(locked)])) {
+      if (wanted[dep] !== locked[dep]) {
+        drift.push(
+          `${name} ${field}.${dep}: package.json asks for ${wanted[dep] ?? 'nothing'}, ` +
+            `package-lock.json records ${locked[dep] ?? 'nothing'}`,
+        );
+      }
+    }
+  }
+  return drift;
+}
 
 /**
  * The generated tsconfig with the dead template options dropped and `rootDir`
@@ -59,50 +127,91 @@ const TSCONFIG = {
   include: ['src/*'],
 };
 
-const CONTRACTS = [
-  { wasm: 'compliance_registry.wasm', out: 'registry', name: '@sabai/bindings-registry' },
-  { wasm: 'share_token.wasm', out: 'share-token', name: '@sabai/bindings-share-token' },
-  { wasm: 'asset_sale.wasm', out: 'asset-sale', name: '@sabai/bindings-asset-sale' },
-  { wasm: 'asset_exchange.wasm', out: 'exchange', name: '@sabai/bindings-exchange' },
-  { wasm: 'rewards_distributor.wasm', out: 'rewards', name: '@sabai/bindings-rewards' },
-];
+const writeJson = (path: string, value: unknown): void =>
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
-console.log('Building contracts first...');
-buildContracts();
-
-for (const c of CONTRACTS) {
-  const outDir = join(ROOT, 'packages', 'bindings', c.out);
-  console.log(`Generating bindings: ${c.wasm} -> packages/bindings/${c.out}`);
-  stellar([
-    'contract',
-    'bindings',
-    'typescript',
-    '--wasm',
-    join(WASM_DIR, c.wasm),
-    '--output-dir',
-    outDir,
-    '--overwrite',
-  ]);
-
-  const pkgPath = join(outDir, 'package.json');
-  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-  pkg.name = c.name;
-  pkg.private = true;
-  pkg.dependencies['@stellar/stellar-sdk'] = STELLAR_SDK_VERSION;
-  pkg.devDependencies.typescript = TYPESCRIPT_VERSION;
-  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-  writeFileSync(join(outDir, 'tsconfig.json'), `${JSON.stringify(TSCONFIG, null, 2)}\n`);
-  rmSync(join(outDir, 'README.md'), { force: true });
-  console.log(
-    `  patched ${c.name}: stellar-sdk ${STELLAR_SDK_VERSION}, typescript ${TYPESCRIPT_VERSION}`,
+async function main(): Promise<void> {
+  /** Single source of truth for the SDK range, so a bump in the web app cannot
+   *  be undone by the next binding regeneration. */
+  const sdkRange = requiredRange(
+    readJsonObject(join(ROOT, 'web', 'package.json')),
+    'dependencies',
+    '@stellar/stellar-sdk',
+    'web/package.json',
   );
+  /** Likewise for the compiler: one tsc for the whole repo. */
+  const typescriptRange = requiredRange(
+    readJsonObject(join(ROOT, 'package.json')),
+    'devDependencies',
+    'typescript',
+    'package.json',
+  );
+  const lockPackages = readJsonObject(join(ROOT, 'package-lock.json')).packages;
+  if (!isObject(lockPackages)) throw new Error('package-lock.json has no "packages" map');
+
+  console.log('Building contracts first (the testnet set)...');
+  buildContracts();
+
+  const drift: string[] = [];
+  for (const contract of CONTRACTS) {
+    const name = bindingsPackage(contract);
+    const dir = `packages/bindings/${contract.bindings}`;
+    const outDir = join(ROOT, dir);
+    console.log(`Generating bindings: ${contract.wasm} -> ${dir}`);
+    stellar([
+      'contract',
+      'bindings',
+      'typescript',
+      '--wasm',
+      wasmPath(contract.wasm),
+      '--output-dir',
+      outDir,
+      '--overwrite',
+    ]);
+
+    const manifestPath = join(outDir, 'package.json');
+    const manifest = readJsonObject(manifestPath);
+    manifest.name = name;
+    manifest.private = true;
+    manifest.dependencies = {
+      ...dependencyMap(manifest, 'dependencies'),
+      '@stellar/stellar-sdk': sdkRange,
+    };
+    manifest.devDependencies = {
+      ...dependencyMap(manifest, 'devDependencies'),
+      typescript: typescriptRange,
+    };
+    writeJson(manifestPath, manifest);
+    writeJson(join(outDir, 'tsconfig.json'), TSCONFIG);
+    rmSync(join(outDir, 'README.md'), { force: true });
+    console.log(`  patched ${name}: stellar-sdk ${sdkRange}, typescript ${typescriptRange}`);
+
+    const lockEntry = lockPackages[dir];
+    drift.push(...lockDrift(name, manifest, isObject(lockEntry) ? lockEntry : undefined));
+  }
+
+  if (drift.length > 0) {
+    throw new Error(
+      `The regenerated bindings depend on something package-lock.json does not record:\n` +
+        `${drift.map((line) => `  ${line}`).join('\n')}\n` +
+        'Run `npm install` once, review and commit the package-lock.json change, then ' +
+        '`npm run bindings` again to compile them.',
+    );
+  }
+
+  // dist/ is committed so the web app builds without a Rust toolchain.
+  const tsc = createRequire(join(ROOT, 'package.json')).resolve('typescript/bin/tsc');
+  for (const contract of CONTRACTS) {
+    console.log(`Compiling ${bindingsPackage(contract)} to dist/...`);
+    execFileSync(
+      process.execPath,
+      [tsc, '--project', join(ROOT, 'packages', 'bindings', contract.bindings)],
+      { cwd: ROOT, stdio: 'inherit' },
+    );
+  }
+
+  console.log('Done. Review the diff under packages/bindings/ and commit src/ and dist/ together.');
 }
 
-// dist/ is committed so the web app builds without a Rust toolchain.
-console.log('Installing workspace deps & compiling bindings to dist/...');
-execFileSync(NPM, ['install'], { cwd: ROOT, stdio: 'inherit', shell: true });
-for (const c of CONTRACTS) {
-  execFileSync(NPM, ['run', 'build', '-w', c.name], { cwd: ROOT, stdio: 'inherit', shell: true });
-}
-
-console.log('Done.');
+// Run only as a script: the tests import the manifest helpers from here.
+if (process.argv[1]?.endsWith('gen-bindings.ts')) runScript(main);
