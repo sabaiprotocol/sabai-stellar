@@ -1,4 +1,6 @@
 ﻿const STROOPS_IN_XLM = 10_000_000n;
+/** Every amount a contract here takes is an i128. */
+const I128_MAX = 2n ** 127n - 1n;
 
 /** 1000000000n -> "100" ; 1234567n -> "0.1234567" (trailing zeros trimmed). */
 export function stroopsToXlm(stroops: bigint): string {
@@ -17,14 +19,15 @@ export function stroopsToXlm(stroops: bigint): string {
  * Strict on purpose, because the result is signed for. Zero is refused: every
  * contract entrypoint that takes an amount rejects it. More than seven decimals
  * are refused rather than rounded, and so is a comma - "1,000" is one XLM to
- * half the world and a thousand to the other half.
+ * half the world and a thousand to the other half. So is anything past the
+ * i128 range, which the argument encoder would throw on rather than refuse.
  */
 export function xlmToStroops(input: string): bigint | null {
   const m = input.trim().match(/^(\d+)(?:\.(\d{1,7}))?$/);
   if (!m) return null;
   const [, whole = '', frac = ''] = m;
   const stroops = BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
-  return stroops > 0n ? stroops : null;
+  return stroops > 0n && stroops <= I128_MAX ? stroops : null;
 }
 
 /** "100000" -> "100,000" ; "1234.5" -> "1,234.5". */

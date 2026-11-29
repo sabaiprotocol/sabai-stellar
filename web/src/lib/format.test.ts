@@ -71,6 +71,12 @@ describe('xlmToStroops', () => {
     expect(xlmToStroops(input)).toBeNull();
   });
 
+  it('refuses an amount no i128 can hold', () => {
+    const max = 2n ** 127n - 1n;
+    expect(xlmToStroops(stroopsToXlm(max))).toBe(max);
+    expect(xlmToStroops(stroopsToXlm(max + 1n))).toBeNull();
+  });
+
   it('round-trips through stroopsToXlm', () => {
     for (const stroops of [1n, 9_999_999n, 10_000_000n, 1_205_000_000n, 987_654_321_987n]) {
       expect(xlmToStroops(stroopsToXlm(stroops))).toBe(stroops);
