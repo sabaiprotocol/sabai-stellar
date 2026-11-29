@@ -125,16 +125,6 @@ impl ComplianceRegistry {
         access::extend_instance_ttl(&env);
     }
 
-    /// DEMO SHORTCUT - the caller admits THEMSELVES, so a reviewer can walk
-    /// the whole flow on testnet without us running a KYC vendor. This
-    /// entrypoint does not exist in a production deployment;
-    /// `register_verified` is the real path.
-    pub fn register(env: Env, user: Address) {
-        user.require_auth();
-        write_flag(&env, DataKey::Investor(user.clone()), true);
-        events::Registered { user }.publish(&env);
-    }
-
     /// Admit an investor after an off-chain KYC decision (SEP-12). The
     /// provider signs; the investor does not have to be online.
     pub fn register_verified(env: Env, provider: Address, user: Address) {
@@ -311,6 +301,24 @@ impl ComplianceRegistry {
     /// The successor named by `transfer_admin` and still to accept.
     pub fn pending_admin(env: Env) -> Option<Address> {
         access::pending_admin(&env)
+    }
+}
+
+/// The demo shortcut, compiled in only with the `demo` feature.
+///
+/// A separate block so the switch covers the entrypoint, its export and its
+/// entry in the contract spec together: a build without the feature has no
+/// `register` to call, rather than one that is merely discouraged.
+#[cfg(feature = "demo")]
+#[contractimpl]
+impl ComplianceRegistry {
+    /// The caller admits THEMSELVES, so a reviewer can walk the whole flow on
+    /// testnet without us running a KYC vendor. `register_verified` is the
+    /// real path, and the only one a build without this feature has.
+    pub fn register(env: Env, user: Address) {
+        user.require_auth();
+        write_flag(&env, DataKey::Investor(user.clone()), true);
+        events::Registered { user }.publish(&env);
     }
 }
 

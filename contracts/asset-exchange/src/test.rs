@@ -121,7 +121,8 @@ fn setup(env: &Env) -> Setup<'_> {
 /// A KYC'd user holding `share_amount` SLR1 and `xlm_stroops` XLM.
 fn actor(s: &Setup, share_amount: i128, xlm_stroops: i128) -> Address {
     let user = Address::generate(s.env);
-    s.registry.register(&user);
+    s.registry
+        .register_verified(&s.registry.kyc_provider(), &user);
     if share_amount > 0 {
         s.shares.transfer(&s.issuer, &user, &share_amount);
     }

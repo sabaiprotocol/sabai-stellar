@@ -111,6 +111,7 @@ fn the_provider_still_has_to_sign() {
 }
 
 /// The demo shortcut admits the caller and only the caller.
+#[cfg(feature = "demo")]
 #[test]
 fn register_admits_the_signer_and_needs_their_signature() {
     let env = Env::default();

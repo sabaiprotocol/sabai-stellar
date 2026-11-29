@@ -12,6 +12,15 @@ publish = false
 crate-type = ["lib", "cdylib"]
 doctest = false
 
+[features]
+# Adds `register`, an entrypoint through which any address admits itself.
+#
+# It exists so a reviewer can walk the whole flow on testnet without us running
+# a KYC vendor, and it is the opposite of what this contract is for. Off by
+# default, so a plain build cannot contain it: the testnet artifact is built
+# with `--features demo` (`npm run build:contracts`), a mainnet one is not.
+demo = []
+
 [dependencies]
 soroban-sdk = { workspace = true }
 sabai-access = { workspace = true }

@@ -1,6 +1,7 @@
 use soroban_sdk::{contractevent, Address};
 
 /// The address self-registered through the demo shortcut.
+#[cfg(feature = "demo")]
 #[contractevent(data_format = "single-value")]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Registered {
