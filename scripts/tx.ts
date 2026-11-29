@@ -29,6 +29,7 @@ import {
   type xdr,
 } from '@stellar/stellar-sdk';
 import {
+  type AdminSigner,
   errorMessage,
   network,
   REQUEST_TIMEOUT_MS,
@@ -644,16 +645,10 @@ export async function withRestore<T>(
   return outcome.value;
 }
 
-/** What it takes to sign as the admin: the multisig account and a quorum of its signers. */
-export interface AdminSigner {
-  adminPublic: string;
-  quorum: Keypair[];
-}
-
 /**
  * An admin call: sourced by the multisig ACCOUNT, signed by a quorum of the
- * keys that account lists. One definition, because three scripts each had
- * their own and they had started to differ in what they returned.
+ * keys that account lists. The one definition every script uses - they each
+ * had their own once, and those had started to differ in what they returned.
  */
 export function adminInvoker(
   rpcServer: rpc.Server,

@@ -28,7 +28,7 @@
  */
 
 import { join } from 'node:path';
-import { nativeToScVal, type rpc } from '@stellar/stellar-sdk';
+import { Keypair, nativeToScVal, type rpc } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
@@ -145,14 +145,9 @@ async function main(): Promise<void> {
     // Uploading is idempotent and needs no quorum - it only stores code by its
     // own hash and grants it nothing. The deployer pays, as it does on deploy.
     console.log('  uploading the new wasm...');
-    const uploaded = stellar([
-      'contract',
-      'upload',
-      '--wasm',
-      join(WASM_DIR, contract.wasm),
-      '--source-account',
-      env.deployerSecret,
-    ]);
+    const uploaded = stellar(['contract', 'upload', '--wasm', join(WASM_DIR, contract.wasm)], {
+      source: Keypair.fromSecret(env.deployerSecret),
+    });
     if (uploaded !== local) {
       throw new Error(`the network stored ${uploaded}, the local artifact hashes to ${local}`);
     }

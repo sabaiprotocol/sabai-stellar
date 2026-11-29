@@ -616,18 +616,14 @@ async function record(
   };
 }
 
-/** Deploy one contract, signed by the deployer, with its constructor args. */
+/**
+ * Deploy one contract, signed by the deployer, with its constructor args. The
+ * deployer's key reaches the CLI through its environment, not its argv.
+ */
 function deployContract(env: Env, wasm: string, constructorArgs: string[]): string {
-  return stellar([
-    'contract',
-    'deploy',
-    '--wasm',
-    join(WASM_DIR, wasm),
-    '--source-account',
-    env.deployerSecret,
-    '--',
-    ...constructorArgs,
-  ]);
+  return stellar(['contract', 'deploy', '--wasm', join(WASM_DIR, wasm), '--', ...constructorArgs], {
+    source: Keypair.fromSecret(env.deployerSecret),
+  });
 }
 
 if (process.argv[1]?.endsWith('deploy.ts')) {

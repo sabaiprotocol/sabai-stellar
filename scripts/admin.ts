@@ -18,21 +18,21 @@
  * In production the two signatures would come from different people on
  * different machines, and the transaction XDR would travel between them. Here
  * all three keys are in one `.env`, which is the one thing about this setup
- * that is a demo rather than a design.
+ * that is a demo rather than a design. The script reads only what the admin
+ * needs - ADMIN_PUBLIC and a quorum of signer secrets - and no other key.
  */
 import { Address, nativeToScVal, StrKey, type xdr } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   ASSET_TERMS,
-  adminQuorum,
-  loadEnv,
+  loadAdmin,
   readDeployment,
   sha256Bundle,
   termsScVal,
   txLink,
 } from './lib.ts';
-import { invoke, server, view, xlm } from './tx.ts';
+import { adminInvoker, server, view, xlm } from './tx.ts';
 
 const STROOPS_IN_XLM = 10_000_000n;
 
@@ -66,7 +66,7 @@ function contractArg(name: string, raw: string | undefined, deployed: string): s
 const REWARDS_HOOK_ALREADY_SET = 211;
 
 async function main(): Promise<void> {
-  const env = loadEnv();
+  const admin = loadAdmin();
   const d = readDeployment();
   const [command, argument] = process.argv.slice(2);
 
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
     pause: {
       on: [d.contracts.registry],
       method: 'pause',
-      args: () => [Address.fromString(env.adminPublic).toScVal()],
+      args: () => [Address.fromString(admin.adminPublic).toScVal()],
     },
     'set-price': {
       on: [d.contracts.assetSale],
@@ -101,7 +101,7 @@ async function main(): Promise<void> {
       on: [d.contracts.assetSale],
       method: 'withdraw_buyback',
       args: () => [
-        Address.fromString(env.adminPublic).toScVal(),
+        Address.fromString(admin.adminPublic).toScVal(),
         nativeToScVal(xlmArg('withdraw-buyback', argument), { type: 'i128' }),
       ],
     },
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
   // transaction that can only fail is not signed by two cold keys and sent.
   if (call.method === 'set_rewards_hook') {
     const wanted = contractArg('set-rewards-hook', argument, d.contracts.rewards);
-    const wired = await view(rpcServer, env.adminPublic, d.contracts.shareToken, 'rewards_hook');
+    const wired = await view(rpcServer, admin.adminPublic, d.contracts.shareToken, 'rewards_hook');
     if (wired === wanted) {
       console.log(`  already wired to ${wanted}, nothing to send`);
       return;
@@ -177,14 +177,9 @@ async function main(): Promise<void> {
     }
   }
 
+  const asAdmin = adminInvoker(rpcServer, admin);
   for (const contractId of call.on) {
-    const sent = await invoke(rpcServer, {
-      contractId,
-      method: call.method,
-      args,
-      source: env.adminPublic,
-      signers: adminQuorum(env),
-    });
+    const sent = await asAdmin(contractId, call.method, args);
     console.log(`  ${contractId}  ${txLink(sent.hash)} (${xlm(sent.feeCharged)} XLM)`);
   }
   if (call.method === 'transfer_admin') {
@@ -193,7 +188,7 @@ async function main(): Promise<void> {
   if (call.method === 'set_rewards_hook') {
     // Read back rather than reported from the argument: what matters is what
     // the token will call on the next transfer, not what was asked for.
-    const hook = await view(rpcServer, env.adminPublic, d.contracts.shareToken, 'rewards_hook');
+    const hook = await view(rpcServer, admin.adminPublic, d.contracts.shareToken, 'rewards_hook');
     console.log(`\nshare-token.rewards_hook() now reads ${String(hook)}`);
   }
 }

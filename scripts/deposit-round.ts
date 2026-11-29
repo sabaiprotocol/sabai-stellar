@@ -23,9 +23,13 @@
  * round paid in then could never be claimed by anyone. `deploy` wires it; on a
  * deployment upgraded into having the hook, `npm run admin -- set-rewards-hook`
  * does. The failure message says so.
+ *
+ * The only key it reads is OPERATOR_SECRET (checked against OPERATOR_PUBLIC
+ * when that is set): a machine that pays rent out every month should not need
+ * the admin signers, the treasury or the deployer on its disk to do it.
  */
 import { Address, nativeToScVal } from '@stellar/stellar-sdk';
-import { loadEnv, operatorKeypair, REWARD_ROUND_STROOPS, readDeployment, txLink } from './lib.ts';
+import { loadRoleKeypair, REWARD_ROUND_STROOPS, readDeployment, txLink } from './lib.ts';
 import { invoke, server, xlm } from './tx.ts';
 
 const STROOPS_IN_XLM = 10_000_000n;
@@ -41,20 +45,20 @@ function amountFromArgv(): bigint {
 }
 
 async function main(): Promise<void> {
-  const env = loadEnv();
-  const d = readDeployment();
   const amount = amountFromArgv();
+  const operator = loadRoleKeypair('OPERATOR_SECRET', 'OPERATOR_PUBLIC');
+  const d = readDeployment();
 
   console.log(`Depositing ${xlm(amount)} XLM into ${d.contracts.rewards}`);
-  console.log(`  signed by the operator: ${env.operatorPublic}`);
+  console.log(`  signed by the operator: ${operator.publicKey()}`);
   const sent = await invoke(server(), {
     contractId: d.contracts.rewards,
     method: 'deposit',
     args: [
-      Address.fromString(env.operatorPublic).toScVal(),
+      Address.fromString(operator.publicKey()).toScVal(),
       nativeToScVal(amount, { type: 'i128' }),
     ],
-    signers: [operatorKeypair(env)],
+    signers: [operator],
   });
   console.log(`  ${txLink(sent.hash)} (fee ${xlm(sent.feeCharged)} XLM)`);
   console.log('Done. Holders settled before this ledger can claim their share.');

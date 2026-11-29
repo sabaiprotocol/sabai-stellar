@@ -353,11 +353,15 @@ export function envValue(source: EnvSource, name: string): string | undefined {
 export function keypairFrom(source: EnvSource, name: string): Keypair {
   const value = envValue(source, name);
   if (!value) throw new Error(`${name} is not set`);
+  let keypair: Keypair;
   try {
-    return Keypair.fromSecret(value);
+    keypair = Keypair.fromSecret(value);
   } catch {
     throw new Error(`${name} is not a valid Stellar secret seed (56 characters, starting with S)`);
   }
+  // From here on this exact value is masked wherever it shows up in output.
+  loadedSecrets.add(value);
+  return keypair;
 }
 
 /** A `G…` address from a named variable. Same rule: the variable, not the value. */
@@ -488,6 +492,81 @@ export function operatorKeypair(env: Env): Keypair {
   return Keypair.fromSecret(env.operatorSecret);
 }
 
+/** What it takes to sign as the admin: the multisig account and a quorum of its signers. */
+export interface AdminSigner {
+  adminPublic: string;
+  quorum: Keypair[];
+}
+
+/** The admin, from an environment that has already been checked in full. */
+export function adminSigner(env: Env): AdminSigner {
+  return { adminPublic: env.adminPublic, quorum: adminQuorum(env) };
+}
+
+/**
+ * The admin account and a quorum of its signers, and nothing else.
+ *
+ * For `npm run admin`, which acts only as the admin: it needs ADMIN_PUBLIC and
+ * the first ADMIN_QUORUM signer secrets, and a `.env` that holds just those
+ * has to be enough. Every problem is reported at once, by variable name.
+ */
+export function adminSignerFrom(source: EnvSource): AdminSigner {
+  const problems: string[] = [];
+  let adminPublic = '';
+  try {
+    adminPublic = publicKeyFrom(source, 'ADMIN_PUBLIC');
+  } catch (e) {
+    problems.push(errorMessage(e));
+  }
+  const quorum: Keypair[] = [];
+  for (let i = 1; i <= ADMIN_QUORUM; i++) {
+    try {
+      quorum.push(keypairFrom(source, `ADMIN_SIGNER_${i}_SECRET`));
+    } catch (e) {
+      problems.push(errorMessage(e));
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`.env cannot sign as the admin:\n${problems.map((p) => `  ${p}`).join('\n')}`);
+  }
+  return { adminPublic, quorum };
+}
+
+/** `adminSignerFrom` over `.env`. */
+export function loadAdmin(): AdminSigner {
+  loadDotenv();
+  return adminSignerFrom(process.env);
+}
+
+/**
+ * One role's signing key, read on its own.
+ *
+ * For a script that acts as a single role. `loadEnv` checks every key of the
+ * deployment, which is right for `deploy` and wrong for the monthly rent
+ * payment: the machine that runs `deposit-round` should hold the operator key
+ * and nothing else, and a `.env` with only that key in it has to be enough.
+ *
+ * When the matching address variable is set as well it has to be this key's
+ * address - the same check `loadEnv` makes for every pair.
+ */
+export function roleKeypairFrom(source: EnvSource, secretVar: string, publicVar?: string): Keypair {
+  const keypair = keypairFrom(source, secretVar);
+  if (
+    publicVar &&
+    envValue(source, publicVar) &&
+    publicKeyFrom(source, publicVar) !== keypair.publicKey()
+  ) {
+    throw new Error(`${publicVar} is not the address of ${secretVar}`);
+  }
+  return keypair;
+}
+
+/** `roleKeypairFrom` over `.env`. */
+export function loadRoleKeypair(secretVar: string, publicVar?: string): Keypair {
+  loadDotenv();
+  return roleKeypairFrom(process.env, secretVar, publicVar);
+}
+
 /**
  * A signing key that a script can do without: `null` when the variable is
  * unset, and an error naming the variable when it is set and malformed - a
@@ -506,15 +585,6 @@ export function optionalKeypair(name: string): Keypair | null {
  */
 export function kycProviderKeypair(): Keypair | null {
   return optionalKeypair('KYC_PROVIDER_SECRET');
-}
-
-/**
- * The admin key, when one is configured. Optional for the same reason: a
- * reviewer with only friendbot can still walk the lifecycle, they just cannot
- * play the issuer distributing a reward round.
- */
-export function deployerKeypair(): Keypair | null {
-  return optionalKeypair('DEPLOYER_SECRET');
 }
 
 /** The custody key: holds the issuance and funds the sale with a tranche. */
@@ -565,33 +635,72 @@ export function writeFileAtomic(path: string, text: string, mode?: number): void
   }
 }
 
-const SEED = /\bS[A-Z2-7]{55}\b/g;
+/**
+ * Every secret this process has read from its environment, exactly as read.
+ *
+ * The pattern below finds a seed by its shape, and a shape needs edges: a seed
+ * glued to other base32 text - `..._SECRETSABC...`, or the tail of a longer
+ * token - has none the pattern can see. The values themselves have no such
+ * problem, so every secret that `keypairFrom` loads is also masked by value.
+ */
+const loadedSecrets = new Set<string>();
 
-/** Replace every Stellar secret seed in a string with a placeholder. */
-export function maskSeeds(text: string): string {
-  return text.replace(SEED, 'S…(masked)');
+/**
+ * A secret seed standing on its own: `S` and 55 more base32 characters, with
+ * no base32 character directly before or after. Not `\b`, which treats `_` as
+ * part of a word and so misses `NAME_SECRET_S...`-style text altogether.
+ */
+const SEED = /(?<![A-Z2-7])S[A-Z2-7]{55}(?![A-Z2-7])/g;
+
+/** What a masked seed reads as. */
+export const MASKED_SEED = 'S…(masked)';
+
+/**
+ * Replace every Stellar secret seed in a string with a placeholder: each
+ * secret this process has loaded, wherever it appears, and anything else
+ * shaped like a seed.
+ */
+export function maskSeeds(text: string, secrets: Iterable<string> = loadedSecrets): string {
+  let masked = text;
+  for (const secret of secrets) masked = masked.replaceAll(secret, MASKED_SEED);
+  return masked.replace(SEED, MASKED_SEED);
+}
+
+export interface CliOptions {
+  /** Do not echo the command line. */
+  quiet?: boolean;
+  cwd?: string;
+  /**
+   * The account that pays for and signs the command. Handed to the CLI in its
+   * environment (`STELLAR_ACCOUNT`), never on its command line.
+   */
+  source?: Keypair;
 }
 
 /**
  * Run the stellar CLI with args. No shell, so spaces in args are safe.
  *
- * Masking the echo line is not enough on its own: the secret is passed as
- * argv, and Node builds a failed child process's Error message as
- * `Command failed: <file> <args joined>`. Printing that error - which every
- * caller does - would put the deployer seed in the terminal, in CI output and
- * in any screen recording. So the error is re-thrown with the seeds scrubbed
- * out of the message and the CLI's own output.
+ * A signing key never goes on the command line. A process's argv can be read
+ * by any user of the machine for as long as it runs (`ps`, /proc/<pid>/cmdline),
+ * and when the child fails Node builds the Error message as `Command failed:
+ * <file> <args joined>` - which every caller prints. So the key travels in
+ * `STELLAR_ACCOUNT`, the variable the CLI reads for `--source-account`; a
+ * process's environment is readable only by its owner.
+ *
+ * Output is still scrubbed, as a second line of defence: the CLI's own error
+ * text and the message of a failed run are re-thrown with every seed masked.
  */
-export function stellar(args: string[], opts: { quiet?: boolean; cwd?: string } = {}): string {
+export function stellar(args: string[], opts: CliOptions = {}): string {
   if (!opts.quiet) {
-    console.log(`  $ stellar ${args.map(maskSeeds).join(' ')}`);
+    const signer = opts.source ? `   (signed by ${opts.source.publicKey()})` : '';
+    console.log(`  $ stellar ${args.map((a) => maskSeeds(a)).join(' ')}${signer}`);
   }
   try {
     return execFileSync('stellar', args, {
       encoding: 'utf8',
       cwd: opts.cwd ?? ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: cliEnvironment(),
+      env: cliEnvironment(process.env, network(), opts.source),
     }).trim();
   } catch (e) {
     const err = e as { message?: string; stderr?: string | Buffer };
@@ -604,23 +713,34 @@ export function stellar(args: string[], opts: { quiet?: boolean; cwd?: string } 
 
 /**
  * The environment the CLI runs in: this process's, with the network spelled
- * out as an RPC URL and a passphrase.
+ * out as an RPC URL and a passphrase, and with exactly one key in it.
  *
- * The CLI reads both from these variables, and given both it ignores any
- * network NAME - so it is pointed at exactly the endpoint the SDK half of the
- * same script is using, rather than at whatever `testnet` happens to mean in
- * the CLI's own config on this machine. `STELLAR_NETWORK` is removed for the
- * same reason: here it is a label for the deployment file, and the CLI would
- * try to look it up as one of its configured networks.
+ * The CLI reads both network settings from these variables, and given both it
+ * ignores any network NAME - so it is pointed at exactly the endpoint the SDK
+ * half of the same script is using, rather than at whatever `testnet` happens
+ * to mean in the CLI's own config on this machine. `STELLAR_NETWORK` is removed
+ * for the same reason: here it is a label for the deployment file, and the CLI
+ * would try to look it up as one of its configured networks.
+ *
+ * The keys `.env` put into this process (`*_SECRET`) are not passed on: the
+ * CLI reads none of them. `STELLAR_ACCOUNT` is set to the one key the command
+ * signs with, or removed - a value left in the shell must not sign anything
+ * the script did not choose.
  */
-function cliEnvironment(): NodeJS.ProcessEnv {
-  const { rpcUrl, passphrase } = network();
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    STELLAR_RPC_URL: rpcUrl,
-    STELLAR_NETWORK_PASSPHRASE: passphrase,
-  };
+export function cliEnvironment(
+  base: EnvSource,
+  net: Pick<Network, 'rpcUrl' | 'passphrase'>,
+  source?: Keypair,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(base)) {
+    if (!name.endsWith('_SECRET')) env[name] = value;
+  }
+  env.STELLAR_RPC_URL = net.rpcUrl;
+  env.STELLAR_NETWORK_PASSPHRASE = net.passphrase;
   delete env.STELLAR_NETWORK;
+  delete env.STELLAR_ACCOUNT;
+  if (source) env.STELLAR_ACCOUNT = source.secret();
   return env;
 }
 
