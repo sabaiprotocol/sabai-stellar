@@ -12,24 +12,24 @@ fn code(n: u32) -> Result<HostError, InvokeError> {
     Ok(HostError::from_contract_error(n))
 }
 
-const TOTAL_SHARES: i128 = 1000;
+pub(crate) const TOTAL_SHARES: i128 = 1000;
 /// 100 XLM in stroops.
-const ROUND: i128 = 1_000_000_000;
+pub(crate) const ROUND: i128 = 1_000_000_000;
 
-struct Setup<'a> {
-    env: &'a Env,
-    rewards: RewardsDistributorClient<'a>,
-    registry: ComplianceRegistryClient<'a>,
-    shares: ShareTokenClient<'a>,
-    payment: token::TokenClient<'a>,
-    admin: Address,
+pub(crate) struct Setup<'a> {
+    pub(crate) env: &'a Env,
+    pub(crate) rewards: RewardsDistributorClient<'a>,
+    pub(crate) registry: ComplianceRegistryClient<'a>,
+    pub(crate) shares: ShareTokenClient<'a>,
+    pub(crate) payment: token::TokenClient<'a>,
+    pub(crate) admin: Address,
     /// Holds the issuance and hands shares out, standing in for the treasury
     /// and the sale contract. The token issues once, so every share in these
     /// tests comes from here rather than from a second mint.
-    issuer: Address,
+    pub(crate) issuer: Address,
 }
 
-fn setup(env: &Env) -> Setup<'_> {
+pub(crate) fn setup(env: &Env) -> Setup<'_> {
     let s = setup_unconnected(env);
     s.shares.set_rewards_hook(&s.rewards.address);
     s
@@ -92,7 +92,7 @@ fn setup_unconnected(env: &Env) -> Setup<'_> {
 
 /// A verified holder. Nothing settles them: the transfer that delivers the
 /// shares is what puts them on the distributor's books.
-fn holder(s: &Setup, shares: i128) -> Address {
+pub(crate) fn holder(s: &Setup, shares: i128) -> Address {
     let user = Address::generate(s.env);
     // Shares only reach addresses the registry admits - the token enforces it.
     // The admin doubles as the KYC provider in this setup.
@@ -104,7 +104,7 @@ fn holder(s: &Setup, shares: i128) -> Address {
 }
 
 /// XLM the distributor still holds.
-fn pool(s: &Setup) -> i128 {
+pub(crate) fn pool(s: &Setup) -> i128 {
     s.payment.balance(&s.rewards.address)
 }
 
