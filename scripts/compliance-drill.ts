@@ -5,7 +5,7 @@
  * controls a regulated issuer needs actually stop things, on-chain, and that
  * each one stops exactly what it should and nothing more.
  *
- *   1. the deployment-wide halt   - one call, five contracts frozen
+ *   1. the deployment-wide halt   - one call, shares stop moving in all five
  *   2. suspension of one holder   - their shares stop, their rent keeps accruing
  *   3. forced revocation          - shares returned to custody without a signature
  *
@@ -41,7 +41,6 @@ import {
   operatorKeypair,
   readDeployment,
   runScript,
-  treasuryKeypair,
   txLink,
 } from './lib.ts';
 import { adminInvoker, FeeLog, invoke, mustFail, server, view, withRestore } from './tx.ts';
@@ -53,6 +52,24 @@ const ROUND_STROOPS = 100_000_000n;
 const LIST_RATE_STROOPS = 1_200_000_000n;
 
 const fees = new FeeLog();
+
+/**
+ * The key that can hand confiscated shares back to the sale: the one for the
+ * treasury the token names on-chain, which is where `revoke_shares` sends them.
+ *
+ * Refused rather than skipped when `.env` holds a different treasury. The
+ * drill would otherwise confiscate shares it has no way to return, and the
+ * sale would be left smaller than the drill found it.
+ */
+export function custodyFor(treasury: string, key: Keypair): Keypair {
+  if (key.publicKey() !== treasury) {
+    throw new Error(
+      `the share token sends confiscated shares to ${treasury}, and TREASURY_SECRET is the ` +
+        `key of ${key.publicKey()}: nothing here can sign to return them to the sale`,
+    );
+  }
+  return key;
+}
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -84,6 +101,11 @@ async function main(): Promise<void> {
         'on one that is already in force - `npm run admin -- resume` first, if that is intended',
     );
   }
+  // Section 3 confiscates shares and has to be able to give them back, so the
+  // key that can is settled before anything changes. Custody signs for
+  // itself, the same way it funded the sale at deployment.
+  const treasury = (await read(d.contracts.shareToken, 'treasury')) as string;
+  const custody = custodyFor(treasury, Keypair.fromSecret(env.treasurySecret));
 
   console.log('Setting up a holder to run the controls against...');
   const holder = Keypair.random();
@@ -126,9 +148,9 @@ async function main(): Promise<void> {
         throw new Error('pause did not take effect');
       }
       // One call against one contract, and every path that moves shares is
-      // shut - in contracts that contain no pause logic of their own. Each of
-      // them asks the registry whether the address may hold shares, and while
-      // the halt is on the answer is no for everybody.
+      // shut but `revoke_shares` - in contracts that contain no pause logic of
+      // their own. Each of them asks the registry whether the address may
+      // hold shares, and while the halt is on the answer is no for everybody.
       await mustFail(
         'buying from the primary sale',
         () =>
@@ -213,13 +235,10 @@ async function main(): Promise<void> {
   );
 
   console.log('\n3/3 Forced revocation (admin -> share-token.revoke_shares)');
-  const treasury = (await read(d.contracts.shareToken, 'treasury')) as string;
   const treasuryScVal = Address.fromString(treasury).toScVal();
   const custodyBalance = async () =>
     (await read(d.contracts.shareToken, 'balance', treasuryScVal)) as bigint;
   const before = await custodyBalance();
-  // Custody signs for itself, the same way it funded the sale at deployment.
-  const custody = treasuryKeypair();
 
   await withRestore(
     'the sale inventory',
@@ -246,17 +265,12 @@ async function main(): Promise<void> {
     // number of shares the demo has left to sell. Measured, not assumed:
     // whatever custody holds beyond what it held before the revocation is what
     // goes back, so this is a no-op when nothing moved and when it has
-    // already run.
+    // already run. A transfer that fails here fails the drill through
+    // `withRestore`, loudly, like every other restore.
     async () => {
       const surplus = (await custodyBalance()) - before;
       if (surplus <= 0n) return;
       const owed = surplus < SHARES ? surplus : SHARES;
-      if (!custody || custody.publicKey() !== treasury) {
-        console.log(
-          `  NOTE: ${owed} shares are sitting in custody - no TREASURY_SECRET to return them`,
-        );
-        return;
-      }
       await as(
         custody,
         d.contracts.shareToken,
@@ -273,4 +287,5 @@ async function main(): Promise<void> {
   fees.print();
 }
 
-runScript(main);
+// Run only as a script: the tests import custodyFor from here.
+if (process.argv[1]?.endsWith('compliance-drill.ts')) runScript(main);

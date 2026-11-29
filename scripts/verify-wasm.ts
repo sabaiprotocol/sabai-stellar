@@ -9,9 +9,10 @@
  *
  * It does not build anything: it compares the artifacts already in
  * contracts/target, so build them first, with the toolchain the repository
- * pins (contracts/rust-toolchain.toml, stellar-cli 30.0.1):
+ * pins (contracts/rust-toolchain.toml, stellar-cli 30.0.1). From the
+ * repository root, where `build:contracts` is defined:
  *
- *   npm run build:contracts && npm run verify-wasm
+ *   npm run build:contracts && npm run verify-wasm --workspace scripts
  *
  * `build:contracts` produces the testnet set, the registry with its `demo`
  * feature included, because that is what testnet runs. Read-only: no key is
@@ -33,8 +34,8 @@ async function main(): Promise<void> {
   if (missing.length > 0) {
     throw new Error(
       `Not built: ${missing.join(', ')}.\n` +
-        'verify-wasm compares the local artifacts and does not build them - run ' +
-        '`npm run build:contracts` first, then this again.',
+        'verify-wasm compares the local artifacts and does not build them. From the ' +
+        'repository root: npm run build:contracts && npm run verify-wasm --workspace scripts',
     );
   }
   const rpcServer = server();
@@ -60,10 +61,10 @@ async function main(): Promise<void> {
 
   if (mismatches > 0) {
     throw new Error(
-      `${mismatches} contract(s) differ from the deployed bytes. Rebuild with ` +
-        '`npm run build:contracts` and the pinned toolchain (contracts/rust-toolchain.toml, ' +
-        'stellar-cli 30.0.1) before comparing; if they still differ, what is deployed is not ' +
-        'the code in this tree.',
+      `${mismatches} contract(s) differ from the deployed bytes. Rebuild with the pinned ` +
+        'toolchain (contracts/rust-toolchain.toml, stellar-cli 30.0.1) - `npm run ' +
+        'build:contracts`, from the repository root - before comparing; if they still ' +
+        'differ, what is deployed is not the code in this tree.',
     );
   }
   console.log('Repository, local build and network all carry the same wasm.');

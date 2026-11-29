@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatXlm, parseCount, parseXlm, STROOPS_PER_XLM } from '../lib.ts';
-import { planFor } from '../seed-demo.ts';
+import { formatXlm, parseCount, parseXlm, SHARE_PRICE_STROOPS, STROOPS_PER_XLM } from '../lib.ts';
+import { maxSharesPerWallet, planFor } from '../seed-demo.ts';
 
 describe('parseXlm', () => {
   it('reads whole and fractional XLM exactly, in stroops', () => {
@@ -68,37 +68,71 @@ describe('parseCount', () => {
   });
 });
 
+describe('maxSharesPerWallet (seed-demo)', () => {
+  const xlm = (n: bigint): bigint => n * STROOPS_PER_XLM;
+
+  it('is eighty at the price the sale is deployed with', () => {
+    assert.equal(SHARE_PRICE_STROOPS, xlm(100n));
+    assert.equal(maxSharesPerWallet(SHARE_PRICE_STROOPS), 80n);
+  });
+
+  it('follows the live price, so a repriced sale is not overspent', () => {
+    assert.equal(maxSharesPerWallet(xlm(120n)), 66n);
+    assert.ok(maxSharesPerWallet(xlm(120n)) * xlm(120n) <= xlm(8_000n));
+    assert.equal(maxSharesPerWallet(xlm(50n)), 160n);
+    assert.equal(maxSharesPerWallet(xlm(8_000n)), 1n);
+  });
+
+  it('refuses a price no funded wallet can pay, before any wallet exists', () => {
+    assert.throws(() => maxSharesPerWallet(xlm(8_000n) + 1n), /cannot afford one/);
+    assert.throws(() => maxSharesPerWallet(0n), /not a price/);
+  });
+});
+
 describe('planFor (seed-demo)', () => {
   const sum = (plan: bigint[]): bigint => plan.reduce((a, b) => a + b, 0n);
 
   it('buys exactly the shares asked for, with every wallet holding one to eighty', () => {
     for (let wanted = 1n; wanted <= 1000n; wanted++) {
-      const plan = planFor(wanted);
+      const plan = planFor(wanted, 80n);
       assert.equal(sum(plan), wanted, `wanted ${wanted}`);
       for (const shares of plan) assert.ok(shares >= 1n && shares <= 80n, `wanted ${wanted}`);
       assert.ok(plan.length <= 14, `wanted ${wanted}`);
     }
   });
 
+  it('never gives a wallet more than the cap it is handed', () => {
+    for (const cap of [1n, 7n, 66n]) {
+      for (const wanted of [14n, 100n, 680n, 1000n]) {
+        const plan = planFor(wanted, cap);
+        assert.ok(
+          plan.every((shares) => shares >= 1n && shares <= cap),
+          `cap ${cap}, wanted ${wanted}`,
+        );
+        assert.equal(sum(plan), wanted < 14n * cap ? wanted : 14n * cap);
+      }
+    }
+  });
+
   it('uses fewer wallets than the shape when there are fewer shares than wallets', () => {
-    assert.deepEqual(planFor(5n), [1n, 1n, 1n, 1n, 1n]);
+    assert.deepEqual(planFor(5n, 80n), [1n, 1n, 1n, 1n, 1n]);
   });
 
   it('keeps the shape: the largest holders stay the largest', () => {
-    const plan = planFor(680n);
+    const plan = planFor(680n, 80n);
     assert.equal(plan.length, 14);
     assert.equal(plan[0], 80n);
     assert.ok((plan[0] ?? 0n) >= (plan[13] ?? 0n));
   });
 
   it('stops at what the wallets can afford rather than overfill one', () => {
-    const plan = planFor(5000n);
+    const plan = planFor(5000n, 80n);
     assert.equal(sum(plan), 14n * 80n);
     assert.ok(plan.every((shares) => shares === 80n));
   });
 
   it('plans nothing for nothing', () => {
-    assert.deepEqual(planFor(0n), []);
-    assert.deepEqual(planFor(-3n), []);
+    assert.deepEqual(planFor(0n, 80n), []);
+    assert.deepEqual(planFor(-3n, 80n), []);
   });
 });

@@ -7,7 +7,11 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
+import { Keypair } from '@stellar/stellar-sdk';
+import { custodyFor } from '../compliance-drill.ts';
 import { ERR, errorCode } from '../errors.ts';
+import { noOpUpgradeHash } from '../governance-drill.ts';
+import { MASKED_SEED } from '../lib.ts';
 import { CallFailed, hintFor, mustFail, mustFailForLackOfAuthority, withRestore } from '../tx.ts';
 
 const quiet = (t: TestContext): void => {
@@ -243,6 +247,61 @@ describe('withRestore', () => {
     assert.match(banner, /resume rejected/);
     assert.match(banner, /Fix it by hand: npm run admin -- resume/);
     assert.match(banner, /The drill had already failed: the section failed first/);
+  });
+
+  it('masks a seed in either error before printing the banner', async (t) => {
+    const printed = t.mock.method(console, 'error', () => {});
+    const seed = Keypair.random().secret();
+    await assert.rejects(
+      withRestore(
+        'the halt',
+        'npm run admin -- resume',
+        throwing(new Error(`Command failed: stellar ... STELLAR_ACCOUNT=${seed}`)),
+        throwing(new Error(`resume rejected for ${seed}`)),
+        noWait,
+      ),
+      /could not restore the halt/,
+    );
+    const banner = String(printed.mock.calls.at(-1)?.arguments[0]);
+    assert.ok(!banner.includes(seed), 'the seed reached the terminal');
+    assert.equal(banner.split(MASKED_SEED).length - 1, 2);
+  });
+});
+
+describe('noOpUpgradeHash (governance-drill)', () => {
+  const running = 'ab'.repeat(32);
+
+  it('is the hash the registry is running when the record agrees', () => {
+    assert.equal(noOpUpgradeHash(running, running), running);
+  });
+
+  it('refuses a record that has fallen behind the ledger, and says what to run', () => {
+    // Upgrading to the recorded hash here would put the registry back on the
+    // older code; the drill must send nothing at all.
+    assert.throws(
+      () => noOpUpgradeHash('cd'.repeat(32), running),
+      new RegExp(`running wasm ${running}.*npm run verify-wasm`, 's'),
+    );
+  });
+
+  it('refuses a registry that is not on the network', () => {
+    assert.throws(() => noOpUpgradeHash(running, null), /no instance/);
+  });
+});
+
+describe('custodyFor (compliance-drill)', () => {
+  const treasury = Keypair.random();
+
+  it('is the treasury key when it is the one the token sends confiscations to', () => {
+    assert.equal(custodyFor(treasury.publicKey(), treasury), treasury);
+  });
+
+  it('refuses a different key, before anything is confiscated', () => {
+    const other = Keypair.random();
+    assert.throws(
+      () => custodyFor(treasury.publicKey(), other),
+      new RegExp(`${treasury.publicKey()}.*${other.publicKey()}.*nothing here can sign`),
+    );
   });
 });
 

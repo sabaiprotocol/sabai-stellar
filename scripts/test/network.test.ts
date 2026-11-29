@@ -1,8 +1,10 @@
 /** Network configuration and the retry helper. Offline: no request is made. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Asset, Networks } from '@stellar/stellar-sdk';
+import { Asset, NetworkError, Networks, NotFoundError, type rpc } from '@stellar/stellar-sdk';
 import { errorMessage, networkFrom, TESTNET, withRetry, withTimeout } from '../lib.ts';
+import { isMissingAccount } from '../setup-multisig.ts';
+import { networkProtocolVersion } from '../tx.ts';
 
 const LOCAL = {
   STELLAR_NETWORK: 'local',
@@ -178,5 +180,59 @@ describe('errorMessage', () => {
   it('falls back to a string', () => {
     assert.equal(errorMessage('plain'), 'plain');
     assert.equal(errorMessage(undefined), 'undefined');
+  });
+});
+
+describe('isMissingAccount (setup-multisig)', () => {
+  it('is a Horizon 404, and only that', () => {
+    assert.equal(isMissingAccount(new NotFoundError('Not Found', { status: 404 })), true);
+    assert.equal(isMissingAccount({ response: { status: 404 } }), true);
+  });
+
+  it('is not a rate limit, an outage or a connection that never answered', () => {
+    for (const status of [429, 500, 503]) {
+      assert.equal(isMissingAccount(new NetworkError('Horizon trouble', { status })), false);
+    }
+    assert.equal(isMissingAccount(new Error('fetch failed')), false);
+    assert.equal(isMissingAccount(undefined), false);
+  });
+});
+
+describe('networkProtocolVersion', () => {
+  const versionInfo = (protocolVersion: number): rpc.Api.GetVersionInfoResponse => ({
+    version: '23.0.0',
+    commitHash: 'c0ffee',
+    buildTimestamp: '2026-11-29T00:00:00Z',
+    captiveCoreVersion: 'stellar-core 23.0.0',
+    protocolVersion,
+    commit_hash: 'c0ffee',
+    build_timestamp: '2026-11-29T00:00:00Z',
+    captive_core_version: 'stellar-core 23.0.0',
+    protocol_version: protocolVersion,
+  });
+  const noWait = { sleep: async () => {} };
+
+  it('is the version the network reports', async () => {
+    const rpcServer = { getVersionInfo: async () => versionInfo(30) };
+    assert.equal(await networkProtocolVersion(rpcServer, noWait), 30);
+  });
+
+  it('throws when the read fails, rather than return a stand-in', async () => {
+    let calls = 0;
+    const rpcServer = {
+      getVersionInfo: async (): Promise<rpc.Api.GetVersionInfoResponse> => {
+        calls++;
+        throw new Error('ECONNRESET');
+      },
+    };
+    await assert.rejects(networkProtocolVersion(rpcServer, noWait), /ECONNRESET/);
+    assert.equal(calls, 4);
+  });
+
+  it('refuses a version that is not one', async () => {
+    for (const reported of [0, -1, 30.5]) {
+      const rpcServer = { getVersionInfo: async () => versionInfo(reported) };
+      await assert.rejects(networkProtocolVersion(rpcServer, noWait), /which is not one/);
+    }
   });
 });

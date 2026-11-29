@@ -3,11 +3,13 @@
  * directory; `deployments/` in the repository is never touched.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
 import {
+  atomicTempPath,
   bindingsPackage,
   CONTRACT_BUILDS,
   CONTRACTS,
@@ -176,6 +178,46 @@ describe('a deployment in progress', () => {
 });
 
 describe('writeFileAtomic', () => {
+  it('stages beside the file, under a dot-prefixed name ending in .tmp', () => {
+    assert.equal(atomicTempPath(join(dir, '.env'), 42), join(dir, '.env.42.tmp'));
+    assert.equal(
+      atomicTempPath(join(dir, 'demo-wallets.json'), 42),
+      join(dir, '.demo-wallets.json.42.tmp'),
+    );
+    assert.equal(atomicTempPath(file), join(dir, `.testnet.json.${process.pid}.tmp`));
+  });
+
+  it('stages where git will not pick it up, and so are the other .env variants', (t: TestContext) => {
+    // `git check-ignore` exits 0 for an ignored path and 1 for one that is
+    // not; it reads the ignore rules and changes nothing.
+    const ignored = (path: string): boolean | null => {
+      try {
+        execFileSync('git', ['check-ignore', '--quiet', '--no-index', path], {
+          cwd: ROOT,
+          stdio: 'ignore',
+        });
+        return true;
+      } catch (e) {
+        return (e as { status?: unknown }).status === 1 ? false : null;
+      }
+    };
+    const staged = [
+      atomicTempPath(join(ROOT, '.env')),
+      atomicTempPath(join(ROOT, 'deployments', 'demo-wallets.json')),
+      atomicTempPath(join(ROOT, 'deployments', 'testnet.json')),
+    ].map((path) => relative(ROOT, path).replaceAll('\\', '/'));
+    if (ignored(staged[0] as string) === null) {
+      t.skip('not a git checkout, or no git on PATH');
+      return;
+    }
+    for (const path of [...staged, '.env', '.env.production', 'deployments/demo-wallets.json']) {
+      assert.equal(ignored(path), true, path);
+    }
+    for (const path of ['.env.example', 'deployments/testnet.json']) {
+      assert.equal(ignored(path), false, path);
+    }
+  });
+
   it('replaces the file and leaves nothing beside it', () => {
     writeFileAtomic(file, 'one\n');
     writeFileAtomic(file, 'two\n');

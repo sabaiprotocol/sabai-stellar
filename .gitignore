@@ -20,14 +20,19 @@ contracts/target/
 # never read by anything, and they bury the diff of an actual change.
 contracts/*/test_snapshots/
 
-# Env & secrets (deployer keys live here — never commit)
+# Env & secrets (deployer keys live here — never commit). Every variant of
+# .env is ignored, the template alone excepted.
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 # Throwaway keys of the wallets `npm run seed-demo` creates. Testnet only and
 # worth nothing, but they are still secrets and the rule does not get an
 # exception for keys that happen not to matter.
 deployments/demo-wallets.json
+# What the scripts stage a file in before renaming it into place
+# (`writeFileAtomic`). A run killed in between leaves one behind, and the
+# files staged this way include .env and the demo wallets' keys.
+*.tmp
 
 # OS / editors
 .DS_Store

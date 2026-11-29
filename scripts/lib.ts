@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, Networks, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 import dotenv from 'dotenv';
@@ -683,6 +683,20 @@ export function upsertEnvText(text: string, entries: [name: string, value: strin
 }
 
 /**
+ * Where `writeFileAtomic` stages a file's new contents: beside it, so the
+ * rename stays on one file system, under a dot-prefixed name ending in `.tmp`.
+ *
+ * The name is what `.gitignore` matches. Two of the files written this way
+ * hold secrets - `.env` and the demo wallets' keys - and a process killed
+ * between the write and the rename leaves this copy behind, where a plain
+ * `git add .` would otherwise pick it up.
+ */
+export function atomicTempPath(path: string, pid: number = process.pid): string {
+  const name = basename(path);
+  return join(dirname(path), `${name.startsWith('.') ? '' : '.'}${name}.${pid}.tmp`);
+}
+
+/**
  * Replace a file's contents in one step: write beside it, then rename over it.
  *
  * A plain `writeFileSync` truncates first, so a crash or a full disk in the
@@ -691,7 +705,7 @@ export function upsertEnvText(text: string, entries: [name: string, value: strin
  */
 export function writeFileAtomic(path: string, text: string, mode?: number): void {
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = atomicTempPath(path);
   try {
     writeFileSync(tmp, text, mode === undefined ? {} : { mode });
     renameSync(tmp, path);

@@ -37,6 +37,7 @@ import {
   type ContractKey,
   contractFor,
   type Deployment,
+  errorMessage,
   formatXlm,
   loadEnv,
   readDeployment,
@@ -48,7 +49,7 @@ import {
   wasmPath,
   writeDeployment,
 } from './lib.ts';
-import { adminInvoker, onChainWasmHash, server } from './tx.ts';
+import { adminInvoker, networkProtocolVersion, onChainWasmHash, server } from './tx.ts';
 
 /**
  * What `npm run upgrade -- <name>` accepts: a contract's crate name, its key
@@ -107,11 +108,15 @@ async function main(): Promise<void> {
 
   // The record says which protocol the deployment runs on, and the dApp shows
   // it. A network upgrade since the last deploy would leave that figure stale,
-  // so it is refreshed whenever the contracts are.
+  // so it is refreshed whenever the contracts are. A failed read keeps the
+  // recorded value, which was true when written, rather than stop an upgrade.
   try {
-    d.protocolVersion = (await server().getVersionInfo()).protocolVersion;
-  } catch {
-    console.warn('  could not read the protocol version from RPC; the recorded one is kept');
+    d.protocolVersion = await networkProtocolVersion(server());
+  } catch (e) {
+    console.warn(
+      `  could not read the protocol version (${errorMessage(e)}); the recorded ` +
+        `${d.protocolVersion} is kept`,
+    );
   }
 
   console.log('Building contracts first, so the hash below is of the code in this tree...');

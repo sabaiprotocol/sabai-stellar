@@ -6,13 +6,19 @@
  * facts about the ledger and not sentences in a README.
  *
  *   1. one admin signature is refused by the network, two are accepted
- *   2. the admin role can only move to an address that signs for it
+ *   2. naming a successor does not change the admin before it accepts
  *   3. the operator can halt the deployment and cannot lift the halt
  *   4. the operator cannot issue, confiscate, reprice or withdraw
  *   5. a stranger holds neither role
- *   6. the code can be replaced, and the state survives it
+ *   6. only a quorum reaches `upgrade`, and the state survives a call to it
  *
- * Needs ADMIN_SIGNER_1..3_SECRET, OPERATOR_SECRET and DEPLOYER_PUBLIC.
+ * What it does not do: accept a handover (that needs the successor's key), or
+ * install different code. Section 6 re-points the registry at the wasm hash it
+ * is already running; replacing the code is `npm run upgrade`.
+ *
+ * It reads the whole `.env` through `loadEnv`, so every key pair has to be
+ * present and consistent, although it signs only with the first two admin
+ * signers and the operator key.
  *
  * It leaves the deployment as it found it - the halt is lifted, the sale is
  * back in the state it was in, the handover is cancelled and the upgrade
@@ -50,12 +56,35 @@ import {
   mustFail,
   mustFailAtSignatureCheck,
   mustFailForLackOfAuthority,
+  onChainWasmHash,
   server,
   view,
   withRestore,
 } from './tx.ts';
 
 const fees = new FeeLog();
+
+/**
+ * The wasm hash section 6 sends to `upgrade`: the one the registry is running,
+ * read from the ledger.
+ *
+ * Not simply the hash in the deployment record. The call is meant to change
+ * nothing, and a record that has fallen behind the ledger - an upgrade that
+ * landed and was never written down - would turn it into a downgrade of the
+ * live registry to the older code. So a record that disagrees with the ledger
+ * stops the drill before it sends anything.
+ */
+export function noOpUpgradeHash(recorded: string, live: string | null): string {
+  if (live === null) throw new Error('the registry has no instance on this network');
+  if (live !== recorded) {
+    throw new Error(
+      `the registry is running wasm ${live}, but the deployment record says ${recorded}. ` +
+        'The drill re-points it only at code the record and the ledger agree on: run ' +
+        '`npm run verify-wasm` to see the drift, and bring the record in line first.',
+    );
+  }
+  return live;
+}
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -105,6 +134,11 @@ async function main(): Promise<void> {
         'cancelling one - accept or cancel it first',
     );
   }
+  // Checked here as well as in section 6, so a stale record stops the drill
+  // before it has halted anything rather than at the end.
+  const registryWasm = async (): Promise<string> =>
+    noOpUpgradeHash(d.wasmHashes.registry, await onChainWasmHash(rpcServer, d.contracts.registry));
+  await registryWasm();
 
   // 1 and 2 ------------------------------------------------------------------
   const throwaway = Keypair.random().publicKey();
@@ -139,7 +173,7 @@ async function main(): Promise<void> {
       }
       console.log(`  the same call with ${ADMIN_QUORUM} signatures went through`);
 
-      console.log('\n2/6 A named successor is not the admin until it accepts');
+      console.log('\n2/6 Naming a successor does not change the admin');
       if ((await read(d.contracts.registry, 'admin')) !== env.adminPublic) {
         throw new Error('transfer_admin changed the admin before it was accepted');
       }
@@ -299,13 +333,13 @@ async function main(): Promise<void> {
   );
 
   // 6 ----------------------------------------------------------------------
-  console.log('\n6/6 The code can be replaced, and the state survives it');
-  // Re-pointing the registry at the wasm hash it is already running. A live
-  // demo is the wrong place to install different code, and the property being
-  // proven is the mechanism, not the diff: two signatures reach
-  // `update_current_contract_wasm`, one does not, and the storage is untouched
-  // either way.
-  const wasmHash = nativeToScVal(Buffer.from(d.wasmHashes.registry, 'hex'));
+  console.log('\n6/6 Only a quorum reaches upgrade, and the state survives it');
+  // Re-pointing the registry at the wasm hash it is already running, read
+  // from the ledger just before the call. A live demo is the wrong place to
+  // install different code, and the property being proven is the mechanism,
+  // not the diff: two signatures reach `update_current_contract_wasm`, one
+  // does not, and the storage is untouched either way.
+  const wasmHash = nativeToScVal(Buffer.from(await registryWasm(), 'hex'));
   const snapshot = async () => ({
     admin: await read(d.contracts.registry, 'admin'),
     operator: await read(d.contracts.registry, 'operator'),
@@ -346,9 +380,10 @@ async function main(): Promise<void> {
     `  admin      ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}, enforced by the account's thresholds`,
   );
   console.log('  operator   can halt, switch markets and distribute rent, and nothing else');
-  console.log('  handover   two steps, and the successor has to sign');
+  console.log('  handover   naming a successor changes nothing until it accepts');
   console.log('  upgrade    reachable only by a quorum, and it preserves storage');
   fees.print();
 }
 
-runScript(main);
+// Run only as a script: the tests import noOpUpgradeHash from here.
+if (process.argv[1]?.endsWith('governance-drill.ts')) runScript(main);

@@ -11,9 +11,10 @@
  * anyone. That is the point - a screenshot of seeded state is only worth
  * taking if the state is genuine.
  *
- * Run it shortly before recording. The activity feed reads events straight
- * from public RPC, which retains roughly a day, so a deployment seeded a week
- * ago shows an empty feed however busy its ledger history is.
+ * Run it shortly before recording. The dApp's activity feed reads events
+ * straight from public RPC and looks back about a day (RPC itself keeps them
+ * for about a week), so a deployment seeded a week ago shows an empty feed
+ * however busy its ledger history is.
  *
  * The keys it generates go to `deployments/demo-wallets.json`, which is
  * gitignored - each one as its wallet is created, so a run that fails later
@@ -40,7 +41,6 @@ import {
   ROOT,
   readDeployment,
   runScript,
-  SHARE_PRICE_STROOPS,
   STROOPS_PER_XLM,
   sleep,
   TOTAL_SHARES,
@@ -53,14 +53,39 @@ import { FeeLog, invoke, server, view } from './tx.ts';
 /** Shares left unsold when no target is given. */
 const DEFAULT_REMAINING_TARGET = 320n;
 
+/** What friendbot funds a new account with. */
+const FRIENDBOT_GRANT_STROOPS = 10_000n * STROOPS_PER_XLM;
+
 /**
- * Friendbot funds a new account with 10 000 XLM, and a share costs 100, so 80
- * is the most one wallet can buy while keeping enough for its own fees. Any
- * holder meant to be larger than this needs a second wallet, which is what the
- * plan below does rather than topping up from the treasury - a demo where the
- * issuer funded every buyer is not a demo of anything.
+ * What a wallet keeps back from that grant for its fees and reserves. A wide
+ * margin rather than an estimate: a buy, an order, a fill and a claim cost well
+ * under one XLM together.
  */
-const MAX_SHARES_PER_WALLET = 80n;
+const WALLET_KEEPS_STROOPS = 2_000n * STROOPS_PER_XLM;
+
+/**
+ * The most shares one friendbot-funded wallet can pay for at `price`: 80 at
+ * the 100 XLM the sale is deployed with. Any holder meant to be larger needs a
+ * second wallet, which is what the plan does rather than topping up from the
+ * treasury - a demo where the issuer funded every buyer is not a demo of
+ * anything.
+ *
+ * `price` is what the sale charges now, read once before any wallet is funded.
+ * The deploy-time constant goes stale after `npm run admin -- set-price`, and
+ * every purchase sized and bounded by it then fails with #309 - after the
+ * wallets have already been funded and admitted.
+ */
+export function maxSharesPerWallet(price: bigint): bigint {
+  if (price <= 0n) throw new Error(`asset-sale.price() reads ${price}, which is not a price`);
+  const most = (FRIENDBOT_GRANT_STROOPS - WALLET_KEEPS_STROOPS) / price;
+  if (most < 1n) {
+    throw new Error(
+      `At ${formatXlm(price)} XLM a share, a wallet funded by friendbot cannot afford one ` +
+        `and keep ${formatXlm(WALLET_KEEPS_STROOPS)} XLM for its fees.`,
+    );
+  }
+  return most;
+}
 
 /**
  * The shape of a holder list on a real property: a handful of large positions,
@@ -104,26 +129,27 @@ const sum = (values: bigint[]): bigint => values.reduce((a, b) => a + b, 0n);
  * The shape is preserved rather than the amounts: every weight is scaled by
  * the same factor, so the distribution stays recognisable at any target. The
  * rounding remainder is handed out one share at a time, largest holder first,
- * and no wallet gets more than `MAX_SHARES_PER_WALLET`. Every wallet buys at
- * least one share, so a target smaller than the number of wallets uses fewer
- * wallets rather than overshooting it. The total is exactly `wanted`, unless
- * that is more than every wallet together can afford, in which case the plan
- * stops there and the rest stays in the sale.
+ * and no wallet gets more than `perWallet` (see `maxSharesPerWallet`). Every
+ * wallet buys at least one share, so a target smaller than the number of
+ * wallets uses fewer wallets rather than overshooting it. The total is exactly
+ * `wanted`, unless that is more than every wallet together can afford, in
+ * which case the plan stops there and the rest stays in the sale.
  */
-export function planFor(wanted: bigint): bigint[] {
+export function planFor(wanted: bigint, perWallet: bigint): bigint[] {
   if (wanted <= 0n) return [];
+  if (perWallet < 1n) throw new Error(`a wallet has to be able to buy a share, got ${perWallet}`);
   if (wanted < BigInt(HOLDER_SHAPE.length)) {
     return Array.from({ length: Number(wanted) }, () => 1n);
   }
   const shapeTotal = sum(HOLDER_SHAPE);
   const scaled = HOLDER_SHAPE.map((weight) => {
     const n = (weight * wanted) / shapeTotal;
-    return n < 1n ? 1n : n > MAX_SHARES_PER_WALLET ? MAX_SHARES_PER_WALLET : n;
+    return n < 1n ? 1n : n > perWallet ? perWallet : n;
   });
   let short = wanted - sum(scaled);
-  while (short > 0n && scaled.some((n) => n < MAX_SHARES_PER_WALLET)) {
+  while (short > 0n && scaled.some((n) => n < perWallet)) {
     for (let i = 0; i < scaled.length && short > 0n; i++) {
-      if (scaled[i] < MAX_SHARES_PER_WALLET) {
+      if (scaled[i] < perWallet) {
         scaled[i] += 1n;
         short -= 1n;
       }
@@ -235,7 +261,19 @@ async function main(): Promise<void> {
   // top-ups by design: run this again the morning of a recording and it adds a
   // rent round and refills the buyback pool without inventing more investors.
   const wanted = remaining - target;
-  const plan = wanted > 0n ? planFor(wanted) : [];
+  // The live price, read once and before any wallet is funded: it sizes the
+  // plan and bounds every purchase below. The sale switch is read up front for
+  // the same reason - a closed sale refuses every purchase, and finding that
+  // out at the first `buy` would be after the wallets were funded.
+  const price = (await view(rpcServer, source, d.contracts.assetSale, 'price')) as bigint;
+  if (wanted > 0n && (await view(rpcServer, source, d.contracts.assetSale, 'available')) !== true) {
+    throw new Error(
+      'The primary sale is closed, so every purchase would be refused. Open it first: the ' +
+        'operator calls asset-sale.set_available(true) from /admin.',
+    );
+  }
+  const plan = wanted > 0n ? planFor(wanted, maxSharesPerWallet(price)) : [];
+  console.log(`Price is ${formatXlm(price)} XLM a share.`);
   if (plan.length === 0) {
     console.log('Already at or below the target, so no new holders. Topping up the rest.');
   } else {
@@ -282,7 +320,7 @@ async function main(): Promise<void> {
   if (holders.length > 0) console.log('\n3/6 Buying...');
   let buyFees = 0n;
   for (const [i, h] of holders.entries()) {
-    const cost = h.shares * SHARE_PRICE_STROOPS;
+    const cost = h.shares * price;
     const sent = await invoke(rpcServer, {
       contractId: d.contracts.assetSale,
       method: 'buy',
@@ -456,7 +494,7 @@ async function main(): Promise<void> {
   console.log(`  keys              deployments/demo-wallets.json (gitignored)`);
   console.log(`\n  ${contractLink(d.contracts.assetSale)}`);
   fees.print();
-  console.log('\nRecord the demo soon: the activity feed only reaches as far back as RPC keeps.');
+  console.log('\nRecord the demo soon: the activity feed looks back about a day.');
 }
 
 // Run only as a script: the tests import planFor from here.

@@ -35,13 +35,20 @@
  * deploying share-token / asset-sale / rewards / exchange again and pointing
  * them at this same registry - every investor already verified stays verified.
  *
- * Nothing is lost if it stops half-way. Every contract id and every completed
- * step is written to the deployment file as it happens (under `pending`, next
- * to the last finished deployment, which stays in force until this one is
- * complete), and the next run continues from there. The steps that must not
- * happen twice - the issuance, the tranche, the buyback seed, the set-once
- * rewards hook - also ask the ledger whether they already happened, so a
- * transaction that landed just before a crash is not sent again.
+ * A run that stops half-way is continued, not repeated. Every contract id is
+ * written to the deployment file as soon as the CLI returns it, and every
+ * completed step after that (under `pending`, next to the last finished
+ * deployment, which stays in force until this one is complete); the next run
+ * starts from there. The steps that must not happen twice - the issuance, the
+ * tranche, the buyback seed, the set-once rewards hook - also ask the ledger
+ * whether they already happened, so a transaction that landed just before a
+ * crash is not sent again.
+ *
+ * One case is not covered. A `stellar contract deploy` that lands on the
+ * ledger while the CLI call itself fails - a timeout waiting for the result -
+ * returns no id to record, so the next run deploys that contract again and the
+ * first copy stays on the network, referenced by nothing. On testnet that costs
+ * its fee and nothing else; closing the gap would take a deterministic salt.
  *
  * Re-runnable: once a deployment is complete, the next run deploys a fresh set
  * of contracts and replaces the record (old contracts simply stop being
@@ -85,10 +92,16 @@ import {
   termsScVal,
   wasmHash,
   wasmPath,
-  withRetry,
   writePendingDeployment,
 } from './lib.ts';
-import { adminInvoker, invoke, onChainWasmHash, server, view } from './tx.ts';
+import {
+  adminInvoker,
+  invoke,
+  networkProtocolVersion,
+  onChainWasmHash,
+  server,
+  view,
+} from './tx.ts';
 
 /**
  * 500 XLM in the buyback pool, from the deployer's friendbot-funded balance:
@@ -100,21 +113,6 @@ const BUYBACK_SEED_STROOPS = 5_000_000_000n;
 export interface DeployOptions {
   /** Ignore an unfinished deployment and deploy a new set of contracts. */
   fresh?: boolean;
-}
-
-/**
- * The protocol the network is on, for the record file. Deliberately tolerant:
- * every contract is already deployed by the time this runs, and letting an RPC
- * hiccup throw here would hold up the record of what was just created.
- */
-async function protocolVersion(rpcServer: rpc.Server): Promise<number> {
-  try {
-    const info = await withRetry('getVersionInfo', () => rpcServer.getVersionInfo());
-    return info.protocolVersion;
-  } catch (e) {
-    console.warn(`  could not read the protocol version from RPC, recording 0: ${errorMessage(e)}`);
-    return 0;
-  }
 }
 
 /**
@@ -582,9 +580,11 @@ async function record(
   const nativeSac = progress.contracts.nativeSac;
   if (!nativeSac) throw new Error('the native asset contract id was not resolved');
 
+  // A failed read fails this step rather than recording a made-up version.
+  // Every step before it is checkpointed, so the rerun does only this one.
   return {
     network: network().name,
-    protocolVersion: await protocolVersion(rpcServer),
+    protocolVersion: await networkProtocolVersion(rpcServer),
     updatedAt: new Date().toISOString(),
     asset: {
       name: ASSET_NAME,

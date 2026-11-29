@@ -32,8 +32,10 @@ import {
   type AdminSigner,
   errorMessage,
   formatXlm,
+  maskSeeds,
   network,
   REQUEST_TIMEOUT_MS,
+  type RetryOptions,
   sleep as realSleep,
   txLink,
   withRetry,
@@ -430,6 +432,29 @@ export async function onChainWasmHash(
   return executable.wasmHash().toString('hex');
 }
 
+/**
+ * The protocol version the network reports, for the deployment record.
+ *
+ * Throws rather than falls back. The record is public and the dApp shows this
+ * number, so a failed read must not turn into a figure such as 0. Each caller
+ * decides what a failure costs it: `deploy` stops the step, `upgrade` keeps the
+ * value it has.
+ */
+export async function networkProtocolVersion(
+  rpcServer: Pick<rpc.Server, 'getVersionInfo'>,
+  retry: Pick<RetryOptions, 'sleep'> = {},
+): Promise<number> {
+  const { protocolVersion } = await withRetry(
+    'reading the protocol version',
+    () => rpcServer.getVersionInfo(),
+    { ...retry, retryable: (e) => !isPermanent(e) },
+  );
+  if (!Number.isInteger(protocolVersion) || protocolVersion <= 0) {
+    throw new Error(`RPC reported protocol version ${String(protocolVersion)}, which is not one`);
+  }
+  return protocolVersion;
+}
+
 /** What the network actually charged, collected for the tables in the docs. */
 export class FeeLog {
   private readonly rows: { op: string; stroops: bigint; hash: string }[] = [];
@@ -620,17 +645,21 @@ export async function withRestore<T>(
     });
   } catch (restoreError) {
     const bar = '!'.repeat(72);
+    // Printed here rather than through `runScript`, so it is masked here: both
+    // errors can carry CLI output, and this banner is made to be noticed.
     console.error(
-      [
-        '',
-        bar,
-        `COULD NOT RESTORE ${what.toUpperCase()}`,
-        `  ${errorMessage(restoreError)}`,
-        'The live deployment is NOT in the state this drill found it in.',
-        `Fix it by hand: ${byHand}`,
-        ...(outcome.ok ? [] : [`The drill had already failed: ${errorMessage(outcome.error)}`]),
-        bar,
-      ].join('\n'),
+      maskSeeds(
+        [
+          '',
+          bar,
+          `COULD NOT RESTORE ${what.toUpperCase()}`,
+          `  ${errorMessage(restoreError)}`,
+          'The live deployment is NOT in the state this drill found it in.',
+          `Fix it by hand: ${byHand}`,
+          ...(outcome.ok ? [] : [`The drill had already failed: ${errorMessage(outcome.error)}`]),
+          bar,
+        ].join('\n'),
+      ),
     );
     throw new Error(`could not restore ${what} - fix it by hand: ${byHand}`, {
       cause: restoreError,

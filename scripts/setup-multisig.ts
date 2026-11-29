@@ -25,13 +25,20 @@
  * recording of the demo.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { Horizon, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
+import {
+  Horizon,
+  Keypair,
+  NotFoundError,
+  Operation,
+  TransactionBuilder,
+} from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   accountLink,
   ENV_FILE,
   envValue,
+  errorMessage,
   fundViaFriendbot,
   keypairFrom,
   loadDotenv,
@@ -104,11 +111,33 @@ function ensureKey(secretVar: string, publicVar?: string): Managed {
   return { name: secretVar, keypair, generated: true };
 }
 
+/**
+ * Horizon saying the account does not exist: a 404, and nothing else.
+ *
+ * A rate limit, an outage or a refused connection says nothing about the
+ * account, and reading one as "unfunded" sends friendbot after an account that
+ * may well exist - which friendbot refuses, burying the actual Horizon error
+ * under a friendbot one.
+ */
+export function isMissingAccount(e: unknown): boolean {
+  if (e instanceof NotFoundError) return true;
+  const response =
+    typeof e === 'object' && e !== null ? (e as { response?: unknown }).response : null;
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    (response as { status?: unknown }).status === 404
+  );
+}
+
 async function ensureFunded(horizon: Horizon.Server, publicKey: string): Promise<boolean> {
   try {
     await horizon.loadAccount(publicKey);
     return false;
-  } catch {
+  } catch (e) {
+    if (!isMissingAccount(e)) {
+      throw new Error(`Horizon could not load ${publicKey}: ${errorMessage(e)}`, { cause: e });
+    }
     const res = await fundViaFriendbot(publicKey);
     if (!res.ok) throw new Error(`friendbot could not fund ${publicKey}: ${res.status}`);
     return true;

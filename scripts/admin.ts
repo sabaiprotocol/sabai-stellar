@@ -27,6 +27,8 @@ import {
   ADMIN_SIGNER_COUNT,
   ASSET_TERMS,
   CONTRACTS,
+  type ContractKey,
+  contractFor,
   formatXlm,
   loadAdmin,
   parseXlm,
@@ -58,34 +60,127 @@ function contractArg(name: string, raw: string | undefined, deployed: string): s
 /** share-token `RewardsHookAlreadySet`: the hook is written once and never moved. */
 const REWARDS_HOOK_ALREADY_SET = 211;
 
+/** One contract a command is sent to. */
+interface Target {
+  name: string;
+  contractId: string;
+}
+
+/** The roles one contract stores, as its views report them. */
+export interface Roles {
+  admin: string;
+  operator: string;
+  pendingAdmin: string | null;
+}
+
+/** The commands that change a role, and so are sent to all five contracts. */
+const ROLE_METHODS = ['set_operator', 'transfer_admin', 'cancel_transfer_admin'];
+
+/**
+ * Whether a contract already stands where a role command would put it, so a
+ * rerun after a partial fan-out skips it instead of signing the same change
+ * again. A handover counts as done once the successor is named or has already
+ * accepted.
+ */
+export function alreadyInPlace(
+  method: string,
+  argument: string | undefined,
+  roles: Roles,
+): boolean {
+  switch (method) {
+    case 'set_operator':
+      return roles.operator === argument;
+    case 'transfer_admin':
+      return roles.pendingAdmin === argument || roles.admin === argument;
+    case 'cancel_transfer_admin':
+      return roles.pendingAdmin === null;
+    default:
+      return false;
+  }
+}
+
+/** Where one contract of a fan-out ended up. */
+export type Outcome = 'sent' | 'already in place' | 'failed' | 'not attempted';
+
+/**
+ * Send a command to each contract in turn, skipping the ones already in
+ * place, and stop at the first failure. Every contract gets an outcome, the
+ * ones never reached included, so a failure can say exactly what is left.
+ */
+export async function fanOut<T extends { name: string }>(
+  targets: readonly T[],
+  inPlace: (target: T) => Promise<boolean>,
+  send: (target: T) => Promise<void>,
+): Promise<{ outcomes: [name: string, outcome: Outcome][]; error?: unknown }> {
+  const outcomes: [string, Outcome][] = targets.map(({ name }) => [name, 'not attempted']);
+  for (const [i, target] of targets.entries()) {
+    try {
+      if (await inPlace(target)) {
+        outcomes[i] = [target.name, 'already in place'];
+        continue;
+      }
+      await send(target);
+      outcomes[i] = [target.name, 'sent'];
+    } catch (error) {
+      outcomes[i] = [target.name, 'failed'];
+      return { outcomes, error };
+    }
+  }
+  return { outcomes };
+}
+
+/** After a failed fan-out: which contracts have the change, which do not, and what to run. */
+export function fanOutSummary(
+  outcomes: readonly [name: string, outcome: Outcome][],
+  rerun: string,
+): string[] {
+  const done = outcomes.filter(([, o]) => o === 'sent' || o === 'already in place');
+  const left = outcomes.filter(([, o]) => o === 'failed' || o === 'not attempted');
+  const list = (rows: typeof outcomes) =>
+    rows.length === 0 ? 'none' : rows.map(([name, o]) => `${name} (${o})`).join(', ');
+  return [
+    `Done on ${done.length} of ${outcomes.length}: ${list(done)}`,
+    `NOT done on ${left.length}: ${list(left)}`,
+    `Fix the cause and run \`${rerun}\` again: it skips the contracts already in place.`,
+  ];
+}
+
+/** What `runScript` prints after a fan-out over several contracts has failed part-way. */
+let afterFailure: string[] = [];
+
 async function main(): Promise<void> {
   const admin = loadAdmin();
   const d = readDeployment();
   const [command, argument] = process.argv.slice(2);
 
+  const target = (key: ContractKey): Target => ({
+    name: contractFor(key).name,
+    contractId: d.contracts[key],
+  });
   // Each contract stores its own roles, so a role change is five transactions
   // and not one. Doing four of them and stopping would leave the deployment
   // with two different admins, which is why these commands fan out here rather
-  // than leaving it to whoever remembers.
-  const everywhere = CONTRACTS.map(({ key }) => d.contracts[key]);
+  // than leaving it to whoever remembers - and why a failure part-way says
+  // which contracts have the change, and a rerun skips those.
+  const everywhere = CONTRACTS.map(({ key }) => target(key));
 
   // `args` is a function, not a value. As a plain object literal every entry's
   // arguments would be evaluated when the table is built, so `resume` - which
   // takes none - would still fail on `set-price`'s missing amount.
-  const plan: Record<string, { on: string[]; method: string; args: () => xdr.ScVal[] }> = {
-    resume: { on: [d.contracts.registry], method: 'resume', args: () => [] },
+  const plan: Record<string, { on: Target[]; method: string; args: () => xdr.ScVal[] }> = {
+    resume: { on: [target('registry')], method: 'resume', args: () => [] },
     pause: {
-      on: [d.contracts.registry],
+      on: [target('registry')],
       method: 'pause',
       args: () => [Address.fromString(admin.adminPublic).toScVal()],
     },
     'set-price': {
-      on: [d.contracts.assetSale],
+      on: [target('assetSale')],
       method: 'set_price',
       args: () => [nativeToScVal(parseXlm('set-price', argument), { type: 'i128' })],
     },
     'withdraw-buyback': {
-      on: [d.contracts.assetSale],
+      on: [target('assetSale')],
       method: 'withdraw_buyback',
       args: () => [
         Address.fromString(admin.adminPublic).toScVal(),
@@ -111,7 +206,7 @@ async function main(): Promise<void> {
     // check before sending, below. One contract, not two: the markets no
     // longer know the distributor exists.
     'set-rewards-hook': {
-      on: [d.contracts.shareToken],
+      on: [target('shareToken')],
       method: 'set_rewards_hook',
       args: () => [
         Address.fromString(
@@ -124,7 +219,7 @@ async function main(): Promise<void> {
     // so what lands on the ledger is what a reader can check out and hash - not
     // a value somebody typed. Every version stays visible in `terms_set`.
     'set-terms': {
-      on: [d.contracts.shareToken],
+      on: [target('shareToken')],
       method: 'set_terms',
       args: () => [termsScVal()],
     },
@@ -164,9 +259,33 @@ async function main(): Promise<void> {
   }
 
   const asAdmin = adminInvoker(rpcServer, admin);
-  for (const contractId of call.on) {
-    const sent = await asAdmin(contractId, call.method, args);
-    console.log(`  ${contractId}  ${txLink(sent.hash)} (${formatXlm(sent.feeCharged)} XLM)`);
+  const read = (contractId: string, method: string): Promise<unknown> =>
+    view(rpcServer, admin.adminPublic, contractId, method);
+  const result = await fanOut(
+    call.on,
+    async ({ name, contractId }) => {
+      if (!ROLE_METHODS.includes(call.method)) return false;
+      const inPlace = alreadyInPlace(call.method, argument, {
+        admin: String(await read(contractId, 'admin')),
+        operator: String(await read(contractId, 'operator')),
+        pendingAdmin: ((await read(contractId, 'pending_admin')) ?? null) as string | null,
+      });
+      if (inPlace) console.log(`  ${name.padEnd(20)}already in place, skipped`);
+      return inPlace;
+    },
+    async ({ name, contractId }) => {
+      const sent = await asAdmin(contractId, call.method, args);
+      console.log(`  ${name.padEnd(20)}${txLink(sent.hash)} (${formatXlm(sent.feeCharged)} XLM)`);
+    },
+  );
+  if ('error' in result) {
+    if (call.on.length > 1) {
+      afterFailure = fanOutSummary(
+        result.outcomes,
+        `npm run admin -- ${command}${argument === undefined ? '' : ` ${argument}`}`,
+      );
+    }
+    throw result.error;
   }
   if (call.method === 'transfer_admin') {
     console.log('\nNamed, not in force. The successor has to call accept_admin itself.');
@@ -179,4 +298,9 @@ async function main(): Promise<void> {
   }
 }
 
-runScript(main);
+// Run only as a script: the tests import the fan-out from here.
+if (process.argv[1]?.endsWith('admin.ts')) {
+  runScript(main, () => {
+    if (afterFailure.length > 0) console.error(`\n${afterFailure.join('\n')}`);
+  });
+}
