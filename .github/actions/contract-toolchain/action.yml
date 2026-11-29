@@ -1,0 +1,56 @@
+name: Contract toolchain
+description: >-
+  Installs the Rust toolchain contracts/rust-toolchain.toml pins and, unless
+  told not to, the stellar-cli release below - its archive checked against a
+  pinned SHA-256 before anything in it runs. One place to bump both, for every
+  workflow that builds the contracts.
+
+inputs:
+  stellar-cli:
+    description: Install stellar-cli as well as the Rust toolchain.
+    default: 'true'
+  stellar-cli-version:
+    description: >-
+      The stellar-cli release. Change it together with stellar-cli-sha256: the
+      wasm hashes depend on it, and `npm run verify-wasm` compares against them.
+    default: '30.0.1'
+  stellar-cli-sha256:
+    description: SHA-256 of stellar-cli-<version>-x86_64-unknown-linux-gnu.tar.gz.
+    default: '48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f'
+
+runs:
+  using: composite
+  steps:
+    # Explicit rather than left to the first `cargo` call: rustup no longer
+    # installs the active toolchain implicitly. With no argument it installs
+    # the one rust-toolchain.toml names, with that file's targets and
+    # components; the version check below makes sure it is that one.
+    - name: Install the Rust toolchain from contracts/rust-toolchain.toml
+      shell: bash
+      working-directory: contracts
+      run: |
+        set -euo pipefail
+        channel=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)
+        test -n "${channel}" || { echo "::error::no channel in contracts/rust-toolchain.toml"; exit 1; }
+        rustup toolchain install
+        rustc --version | grep -F "rustc ${channel} " \
+          || { echo "::error::rustc is not ${channel}"; exit 1; }
+        cargo --version
+
+    - name: Install stellar-cli ${{ inputs.stellar-cli-version }}, checksum verified
+      if: inputs.stellar-cli == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.stellar-cli-version }}
+        SHA256: ${{ inputs.stellar-cli-sha256 }}
+      run: |
+        set -euo pipefail
+        archive="stellar-cli-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+        curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "${RUNNER_TEMP}/${archive}" \
+          "https://github.com/stellar/stellar-cli/releases/download/v${VERSION}/${archive}"
+        echo "${SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+        mkdir -p "${RUNNER_TEMP}/stellar-cli"
+        tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/stellar-cli" stellar
+        "${RUNNER_TEMP}/stellar-cli/stellar" --version | grep -F "stellar ${VERSION} " \
+          || { echo "::error::the archive did not contain stellar ${VERSION}"; exit 1; }
+        echo "${RUNNER_TEMP}/stellar-cli" >> "${GITHUB_PATH}"

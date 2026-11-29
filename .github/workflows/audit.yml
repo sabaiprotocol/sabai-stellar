@@ -1,0 +1,60 @@
+name: advisories
+
+# Known vulnerabilities in the two dependency trees, on their own badge.
+#
+# Kept out of `ci` on purpose. An advisory published today against a
+# transitive dependency says nothing about whether this commit is correct,
+# and often has no fixed version yet; gating the main build on it would turn
+# `ci` red for a reason no change here can address. It still fails - here,
+# visibly, every week and on every change - and the fix is a reviewed commit
+# (see the `overrides` in package.json), not a bot.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # Reads package-lock.json; nothing needs installing.
+      - run: npm audit --audit-level=moderate
+
+  cargo:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_AUDIT_VERSION: 0.23.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Built from source at a pinned version with its own lock file, by the
+      # runner's Rust: the tool only reads contracts/Cargo.lock, so it does
+      # not need the contracts' toolchain.
+      - name: Install cargo-audit ${{ env.CARGO_AUDIT_VERSION }}
+        run: cargo install --locked cargo-audit --version "${CARGO_AUDIT_VERSION}"
+
+      - run: cargo audit --file contracts/Cargo.lock
