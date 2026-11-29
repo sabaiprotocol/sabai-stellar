@@ -11,8 +11,10 @@ is part of the deliverable. Everything below is a decision, not an oversight.
 investor list. What is missing is a licensed provider making the decision. No
 personal data is collected anywhere: handling real PII in a public testnet demo
 would be a liability, not a feature. `register` is a demo shortcut that lets you
-admit yourself so the flow is walkable; it is deleted in production. Full design
-and known gaps in [KYC.md](KYC.md).
+admit yourself so the flow is walkable. It sits behind the `demo` cargo feature,
+so a build without that feature does not contain it - the testnet artifact is
+built with it, a mainnet one is not. Full design and known gaps in
+[KYC.md](KYC.md).
 
 **The buyback pool is an addition, not a port.** Our Polygon product has no
 buyback at all; an investor exits only through the secondary order book. It
@@ -29,68 +31,76 @@ discount is fixed in the constructor with no setter, so it cannot be moved
 against a holder who is about to sell. In production, standing ready to buy back
 is a capital and regulatory commitment before it is a contract feature.
 
-**Income is accounted per address rather than per round, and there is no
-transfer hook.** The share token does not tell the distributor when shares
-move, and Soroban could not let it here anyway: the distributor reads
-`share_token.balance()`, so a token -> distributor -> token chain would re-enter
-the token inside a single call stack.
+**Income follows the shares because the token reports every movement of them.**
+The distributor is the usual accumulator: cumulative income per share, and a
+position per holder stamped with the level it was last settled at. That is only
+sound if a position is re-stamped whenever its balance changes. A balance the
+distributor learns about late is a balance somebody else may already have been
+paid for.
 
-Without a hook, the distributor records a position per address as a pair -
-the balance held and the accumulator level, both as of the last `settle` - and
-only counts `min(balance_now, balance_at_settle)` shares as earning. Shares
-that arrive at an address earn nothing there until somebody calls `settle`,
-which stamps the position at the current accumulator. `settle` is
-permissionless and moves no money, so anyone may run it for anyone.
+So the share token tells it. Every path that writes a balance - `transfer`,
+`transfer_from`, `mint`, `burn`, `revoke_shares` - calls the distributor's
+`sync` with the balance before and after, and the distributor accepts `sync`
+from the token alone. A position is therefore always equal to the balance it
+describes, and three things follow with no call from the holder:
 
-That last property is what makes the gap closeable without a hook. **Both
-markets now settle the buyer inside the purchase**: `asset-sale.buy` and
-`asset-exchange.swap_order` call `settle` on the buyer once the shares have
-landed. Not a re-entrant call - the token's own `transfer` has already returned
-by then, so the token is not on the stack when the distributor reads a balance
-back out of it. The cost is the same money in one transaction instead of two
-(0.0699334 XLM against 0.0238276 + 0.0464738), and one wallet prompt instead of
-two, which is the part that mattered.
+- shares earn for whoever holds them from the ledger they arrive;
+- they stop earning the ledger they leave;
+- what was earned in between is banked for the holder who earned it, so
+  selling, listing or transferring before claiming costs nothing.
 
-What that buys, and what it does not:
+Rounds distributed before you owned the shares are still not yours.
 
-- Rounds distributed before you owned the shares are still not yours. Buying in
-  the day after a rent distribution does not pay you for that month.
-- The same shares still cannot be paid twice by moving between wallets. An
-  earlier version of this contract stored a plain per-address `debt`, and
-  because a fresh address starts at zero, claiming and then transferring
-  re-armed the entire accumulator on the same shares. A second audit pass found
-  it, and `claiming_then_moving_the_shares_cannot_pay_twice` is the regression
-  test.
-- **A plain wallet-to-wallet transfer is still not settled**, because no
-  contract is in the path to do it. That is the case the manual call remains
-  for, and it is the rarest one in a KYC-gated token where both sides have to be
-  in the registry already. The portfolio still shows "Start earning on N shares"
-  when it happens, and says why.
+The balances are *passed* to `sync` rather than read back. The distributor
+reading `share_token.balance()` from inside that call would re-enter the token
+while it is still on the stack, which the host forbids; handing the numbers
+over needs no call in that direction at all.
 
-Two consequences remain by design, both proven by tests: selling before
-claiming forfeits the accrual on the shares sold, and shares parked in the
-sale's unsold inventory or in exchange escrow accrue a slice nobody claims,
-which stays in the distributor. Income therefore tracks the fraction of the
-asset actually distributed and in settled hands.
+**This replaced a version that was wrong, and how it was wrong is worth
+stating.** Until v0.2 the token had no hook. The distributor learned of a
+balance only when somebody called a permissionless `settle`, and counted
+`min(balance_now, balance_at_settle)` shares as earning. That closed the
+obvious attack - claim, move the shares to a fresh wallet, claim again - and
+these notes said the same shares could not be paid twice. They could. Park the
+shares with a second wallet over a round and collect there, bring them back,
+and collect again: the first wallet's position still recorded the shares, so
+`min` of two equal numbers let it earn a round it had not held them through.
+The pool paid twice and the last honest holder was left short. It was found in
+review, not exploited. `a_round_trip_through_a_second_wallet_cannot_pay_twice`
+is the regression test, and `test_invariants.rs` now checks the accounting
+against generated histories rather than only the ones somebody thought of.
 
-The same reasoning applies to listing shares, and it is not solved: `add_order`
-moves a seller's shares into escrow without settling them first, so the accrual
-on those shares between the last settle and the listing is forfeited. Settling
-the seller there would fix it at the cost of ~0.046 XLM on every listing, paid
-by everyone whether or not they had anything accrued. Claiming before listing
-costs the same and only the people who need it pay, so the honest fix is a
-prompt rather than a contract call. It is not in the UI yet.
+Two things make the fix hold rather than merely pass its tests:
 
-**A real transfer hook is the version that closes all of it**, and it is not
-here for a stated reason rather than an oversight. The token would have to call
-the distributor on every movement, passing balances rather than letting the
-distributor read them back. That couples the register of ownership - the one
-contract that must never be redeployed casually - to the least critical one in
-the deployment: a bad distributor upgrade would then freeze transfers. It also
-makes `transfer` able to fail for reasons SEP-41 does not describe, and this
-token's whole claim is that any wallet can move it knowing nothing about this
-project. Worth doing with a non-reverting `try_` call and an audit; not worth
-doing in the last fortnight before a deadline.
+- **The hook is connected once.** `set_rewards_hook` is admin-only and refuses
+  a second call. A hook that could be detached and re-attached would leave a
+  stretch in which shares move unobserved, and that stretch is the same bug. A
+  distributor that needs replacing is upgraded in place, behind the same 2-of-3.
+- **No round is taken until it is connected.** `deposit` fails with
+  `HookNotWired` unless the token names this distributor as its hook, so every
+  round ever accepted was divided among positions the token was keeping in
+  step.
+
+The price is the one an earlier version of these notes declined to pay: a
+transfer now depends on the distributor answering, so a broken distributor
+would stop shares moving. We decided the other way for two reasons. The
+alternative proposed here before - a hook that swallows the distributor's
+failure - is not a safer form of this design; whenever the call fails it is the
+unsound one again. And the dependency is between two contracts under the same
+admin, both upgradeable in place: a distributor that misbehaves is fixed by the
+same quorum that could have broken it.
+
+What remains by design: shares held by a contract accrue to that contract's
+address, and neither the sale nor the exchange has a way to claim. Income on
+unsold inventory and on shares sitting in an open order therefore stays in the
+distributor's pool. Both are pinned by tests
+(`unsold_inventory_accrues_a_slice_nobody_can_claim`,
+`listing_keeps_earned_income_and_pauses_the_accrual_on_escrowed_shares`), and a
+seller earns on the shares again the moment an order is cancelled.
+
+A deployment upgraded in place keeps positions written before the connection.
+They are counted with `min(held, recorded)`, so they can only under-count, and
+`settle` remains to bring one up to date.
 
 **Price is set by the admin, with no oracle.** `set_price` on the primary sale
 and a 50%-200% band on the secondary market. Real-estate valuation has no
@@ -244,19 +254,14 @@ rather than merely visible needs a real identity claim on the entry, which is
 the compliance-module work in the roadmap.
 
 **"The rewards math looks too simple."**
-It was, and that is the interesting part. The first version was the textbook
-accumulator: cumulative income per share, minus a per-address `debt`. That
-pattern assumes the token calls back into the distributor on every transfer so
-the debt follows the shares. This token cannot, so a fresh address always
-started at `debt = 0` and inherited the whole accumulator: claim, transfer to a
-new wallet, claim again, and the same shares paid twice until the pool ran out.
-
-The current version records a position rather than a debt - the balance held
-and the accumulator level at the last settle - and only counts
-`min(balance_now, balance_at_settle)` shares as earning. Both halves matter:
-shares that arrive somewhere new earn nothing until settled, and shares that
-leave stop earning immediately. See the section above and
-`claiming_then_moving_the_shares_cannot_pay_twice`.
+It is the textbook accumulator, and the part that makes it sound is not in the
+distributor at all. The pattern assumes the token reports every movement of
+shares so that a position follows them. The token here does, through a hook
+that passes the balances rather than letting the distributor read them back.
+Two earlier versions tried to do without the hook - a per-address `debt`, then
+a settled position with a `min` guard - and each could be made to pay the same
+shares twice. The history, and the tests that now pin it down, are in the
+section on income above.
 
 **"What stops the issuer minting more shares and diluting the rent?"**
 Two checks that bound different things. `mint` runs **exactly once** - a second
@@ -343,13 +348,14 @@ is one call rather than sending the investor back through verification.
 
 | Area | Work |
 | --- | --- |
-| **Compliance** | Point `kyc_provider` at a licensed SEP-12 anchor and delete the self-serve `register`; add re-verification with expiry, sanctions screening and per-jurisdiction eligibility rules ([design](KYC.md)) |
+| **Compliance** | Point `kyc_provider` at a licensed SEP-12 anchor and build the registry without the `demo` feature, which is what removes the self-serve `register`; add re-verification with expiry, sanctions screening and per-jurisdiction eligibility rules ([design](KYC.md)) |
 | **Legal structure** | Done, on paper: the reference document set is [docs/legal/](legal/) — a Wyoming DAO LLC per asset under an operator company under the framework license, offered under Reg S, with the constitutional bundle anchored on the register. Still to do: instantiate it for a real structure with counsel in the asset's and the operator's jurisdictions, form the company, move the title in |
 | **Compliance module** | The clauses the pack states and the contracts do not yet execute: the 9.99% concentration cap and the member-count limit (OA §4.6), verification expiry, per-jurisdiction eligibility, and subscriptions escrowed until Final Closing (OA §6). Each is a registry claim richer than "allowed: yes" — [sequencing](legal/01-COMPLIANCE-ROADMAP.md) |
 | **Key management** | Done: 2-of-3 admin account plus a separate operator role. Still to do: the signers on different machines and hardware, and a multisig for the KYC provider and the treasury too |
 | **Upgradeability** | Done: `upgrade` behind the multisig. Still to do: a published pending-hash window, with the delay itself under governance |
-| **Security** | The Soroban contracts are unaudited. A third-party audit is required before any real value moves through them |
-| **Rewards** | Done: both markets settle the buyer inside the purchase. Still to do: a transfer hook on the token so a plain wallet-to-wallet movement settles too, non-reverting so the distributor can never freeze the register |
-| **Rewards, separately** | Time-weighting. A round is credited to whoever is settled when it is deposited, so someone who settled a minute earlier is paid the same as someone who held all quarter. Per-round snapshots fix who is credited; weighting by how long they held is a further step and needs checkpointed balances |
+| **Security** | The Soroban contracts are unaudited. A third-party audit is required before any real value moves through them. Our own review has already found and fixed one accounting bug that would have cost holders money - see [CHANGELOG](../CHANGELOG.md) |
+| **Rewards** | Done: the token reports every balance change to the distributor, so the accounting no longer depends on anyone calling `settle`. Still to do: income on shares held in escrow or in unsold inventory stays in the pool; a production deployment either routes it back to the issuer or lists without escrow |
+| **Rewards, separately** | Time-weighting. A round is credited to whoever holds the shares when it is deposited, so someone who bought a minute earlier is paid the same as someone who held all quarter. Weighting by how long they held needs checkpointed balances |
+| **Order book** | Done: the book is bounded, 64 open orders and 10 per seller. Still to do: order expiry, and paging through an indexer for a market that outgrows one call |
 | **Ramps** | SEP-24 and SEP-6 anchors so investors arrive with fiat, not with XLM |
 | **Data** | An indexer behind the activity feed, so history outlives the RPC retention window |

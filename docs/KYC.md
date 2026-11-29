@@ -14,7 +14,7 @@ The registry holds two separate maps and two separate roles.
 | `register_verified_batch(provider, users)` | only the stored `kyc_provider` | the same, for up to 100 addresses cleared in one review run |
 | `freeze(provider, user)` / `unfreeze` | only the stored `kyc_provider` | suspends a verified investor without withdrawing the verification |
 | `revoke(provider, user)` | only the stored `kyc_provider` | withdraws eligibility after a sanctions hit, an expiry, a closed account |
-| `register(user)` | the investor themselves | demo shortcut, so the flow is walkable without a KYC vendor |
+| `register(user)` | the investor themselves | demo shortcut, so the flow is walkable without a KYC vendor. Compiled in only with the `demo` cargo feature |
 | `set_participant(addr, allowed)` | only `admin` (2 of 3) | admits a protocol contract that has to hold shares |
 | `set_kyc_provider(provider)` | only `admin` (2 of 3) | rotate providers without redeploying |
 | `pause(caller)` | `admin` or `operator` | halts every movement of shares across the whole deployment |
@@ -51,7 +51,8 @@ Three consequences worth stating plainly:
   the entry, which is the compliance-module work in the roadmap.
 - **The two registration paths emit different events**, `registered` and
   `registered_by_provider`. They are not interchangeable in an audit, and the
-  self-serve one does not exist in a production deployment.
+  self-serve one is absent from a production build: `register` and its event
+  sit behind the `demo` cargo feature, which is off by default.
 
 On this testnet deployment the provider is a separate funded key from the
 deployer, so the separation is visible on-chain rather than merely described
@@ -174,13 +175,14 @@ password, no account on our side.
 | --- | --- | --- |
 | Registry writer | our provider key | licensed provider's key |
 | Decision | self-serve or scripted | SEP-12 review by the provider |
-| `register` entrypoint | present, for the demo | removed |
+| `register` entrypoint | present: built with `--features demo` | absent: built without it |
 | Personal data | none collected | held by the provider, never by us, never on-chain |
 | Rules encoded | eligible or not | plus jurisdiction, accreditation, sanctions, expiry |
 
-The contract-side transition is one `set_kyc_provider` transaction plus deleting
-the `register` entrypoint. Everything else stays, including every already
-admitted investor.
+The contract-side transition is one `set_kyc_provider` transaction plus an
+upgrade to the registry built without the `demo` feature
+(`npm run build:contracts:mainnet`), which has no `register` to call. Everything
+else stays, including every already admitted investor.
 
 ## Known gaps
 

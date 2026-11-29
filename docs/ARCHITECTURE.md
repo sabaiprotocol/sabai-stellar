@@ -38,20 +38,29 @@ flowchart LR
 
   subgraph chain [Stellar testnet]
     REG[compliance-registry<br/>who may hold shares]
-    TOKEN[share-token<br/>asks the registry<br/>on every transfer]
+    TOKEN[share-token<br/>asks the registry and<br/>tells the distributor<br/>on every transfer]
     SALE[asset-sale]
     EX[asset-exchange]
     REW[rewards-distributor]
   end
 
   RPC --- SALE
-  TOKEN --> REG
+  TOKEN -- "allowed?" --> REG
   SALE --> REG
   EX --> REG
+  REW -- "frozen?" --> REG
   SALE --> TOKEN
   EX --> TOKEN
-  REW --> TOKEN
+  TOKEN -- "sync(holder, before, after)" --> REW
+  REW -. "balance, on claim" .-> TOKEN
 ```
+
+The token and the distributor are the only pair that call each other, and the
+host forbids re-entering a contract inside one call stack. They never overlap:
+the token *hands* the distributor the balances when shares move, so nothing is
+read back, and the distributor reads the token only from a holder's own `claim`
+or `settle`, which the token never calls. The interfaces are declared once, in
+`contracts/interfaces`, and both sides compile against them.
 
 Everything the interface shows is read from RPC at request time. Delete the
 frontend and every rule still holds — which is the point of putting them in

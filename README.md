@@ -5,10 +5,10 @@ peer, collect rental income. End to end on **Stellar testnet**, five Soroban
 contracts, no backend.
 
 [![Live demo](https://img.shields.io/badge/live%20demo-sabai--stellar.vercel.app-brightgreen)](https://sabai-stellar.vercel.app)
-[![Soroban](https://img.shields.io/badge/Soroban-protocol%2027-black)](https://developers.stellar.org/docs/build/smart-contracts/overview)
-[![soroban-sdk](https://img.shields.io/badge/soroban--sdk-27.0.2-orange)](https://crates.io/crates/soroban-sdk)
+[![Soroban](https://img.shields.io/badge/Soroban-protocol%2030-black)](https://developers.stellar.org/docs/build/smart-contracts/overview)
+[![soroban-sdk](https://img.shields.io/badge/soroban--sdk-30.0.0-orange)](https://crates.io/crates/soroban-sdk)
 [![ci](https://github.com/sabaiprotocol/sabai-stellar/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![tests](https://img.shields.io/badge/contract%20tests-155%20passing-brightgreen)](contracts)
+[![tests](https://img.shields.io/badge/contract%20tests-171%20passing-brightgreen)](contracts)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -16,6 +16,24 @@ contracts, no backend.
 > fictional property. No securities are offered, no ownership is conveyed and no
 > personal data is collected. The eligibility gate is enforced on-chain; the KYC
 > decision behind it is simulated.
+
+**Contents** ·
+[Watch it work](#watch-it-work) ·
+[Try it](#try-it-in-three-minutes) ·
+[What it does](#what-it-does) ·
+[Security-token properties](#what-makes-it-a-security-token-rather-than-a-coin) ·
+[Legal layer](#the-legal-layer-clause-by-entrypoint) ·
+[Why Stellar](#why-stellar-in-three-numbers) ·
+[Contracts](#contracts) ·
+[Verify it yourself](#verify-it-yourself) ·
+[Run it locally](#run-it-locally) ·
+[Documentation](#documentation) ·
+[Layout](#repository-layout) ·
+[Security](#security)
+
+Reviewing the code? **[docs/REVIEWING.md](docs/REVIEWING.md)** is the
+ten-minute route through it: what to read, in what order, and where the known
+limits are written down.
 
 ## Watch it work
 
@@ -49,8 +67,9 @@ cd sabai-stellar && npm install && npm run dev -w web    # localhost:3030
 The app already points at the live testnet contracts below. Install
 [Freighter](https://freighter.app), switch it to testnet, then in the UI: fund
 your account from friendbot, pass the demo KYC, buy a share. Every screen reads
-from Soroban RPC at request time, so anything it shows can be checked on
-[stellar.expert](https://stellar.expert/explorer/testnet) in one click.
+contract state from Soroban RPC at request time, so anything it shows can be
+checked on [stellar.expert](https://stellar.expert/explorer/testnet) in one
+click.
 
 ## What it does
 
@@ -60,7 +79,7 @@ from Soroban RPC at request time, so anything it shows can be checked on
 | **Buy shares** | XLM to the treasury, `SLR1` shares to your wallet, one atomic invocation, one signature, no approve step. `max_cost` bounds what a repricing can charge you. |
 | **Sell back** | The issuer funds a buyback pool and repurchases 5% below the primary price, so a holder can exit without waiting for a counterparty. The discount is fixed at deployment and has no setter. |
 | **Trade peer to peer** | List at your own price inside an admin-set band; anyone eligible fills part or all of it. Shares sit in contract escrow while listed, the platform takes 2% per fill. |
-| **Claim income** | The issuer deposits a round; every holder pulls their pro-rata slice whenever they want. Both markets put a buyer on the distributor's books inside the purchase, so nothing extra is asked of them. Rounds distributed before you owned the shares are not yours, which is also what stops the same shares being paid twice as they change hands. |
+| **Claim income** | The issuer deposits a round; every holder pulls their pro-rata slice whenever they want. The share token reports every movement of shares to the distributor, so a buyer is on its books from the transfer itself, and what a holder earned stays theirs when they sell, list or move the shares. Rounds distributed before you owned the shares are not yours. |
 
 There is no database, no indexer and no API server anywhere in this repository.
 Delete the frontend and every rule still holds, which is the point of putting
@@ -217,8 +236,9 @@ per-transaction links and the current status of each asset:
 - **One signature instead of two.** `require_auth` authorizes the exact
   sub-invocation inside one transaction, so ERC-20's `approve` + call collapses
   into a single prompt. Three of the measured flows lose a signature, and a
-  fourth was removed outright: both markets settle a buyer's reward position
-  inside the purchase rather than leaving them a second transaction to send.
+  fourth was removed outright: the share token reports each movement to the
+  rewards distributor itself, so a buyer never has a second transaction to
+  send before their shares start earning.
 
 ## Contracts
 
@@ -240,10 +260,10 @@ anywhere else.
 
 | Contract | Anyone | Holder | Operator *(hot key)* | Admin only *(2-of-3)* |
 | --- | --- | --- | --- | --- |
-| `compliance-registry` | `register` *(demo shortcut)* | — | `pause` | `resume`, `set_participant`, `set_kyc_provider` |
-| `share-token` | — | `transfer`, `approve`, `burn`, … | — | `mint` *(once)*, `revoke_shares` *(to the treasury)*, `set_terms` |
-| `asset-sale` | `fund_buyback` | `buy`, `sell` *(eligible)* | `set_available` | `set_price`, `withdraw_buyback`, `withdraw_shares`, `set_rewards` |
-| `asset-exchange` | — | `add_order`, `swap_order` *(eligible)*, `close_order` *(own order)* | `set_available`, `close_order_by` | `set_rewards` |
+| `compliance-registry` | `register` *(demo build only)* | — | `pause` | `resume`, `set_participant`, `set_kyc_provider` |
+| `share-token` | — | `transfer`, `approve`, `burn`, … *(eligible)* | — | `mint` *(once)*, `revoke_shares` *(to the treasury)*, `set_terms`, `set_rewards_hook` *(once)* |
+| `asset-sale` | `fund_buyback` | `buy`, `sell` *(eligible)* | `set_available` | `set_price`, `withdraw_buyback`, `withdraw_shares` |
+| `asset-exchange` | — | `add_order`, `swap_order` *(eligible)*, `close_order` *(own order)* | `set_available`, `close_order_by` | — |
 | `rewards-distributor` | `settle` *(moves no money)* | `claim` | `deposit` | — |
 | all five | — | — | — | `upgrade`, `set_operator`, `transfer_admin` |
 
@@ -254,6 +274,11 @@ seller and nowhere else; `set_available` stops trade while `sell` and
 `close_order` stay open, so a closed market never traps a holder. `set_price` is
 admin-only for the mirror reason — a price of one stroop empties the inventory
 into whoever notices first.
+
+One entrypoint belongs to none of those columns: `rewards-distributor.sync`
+answers only to the share token, which calls it on every balance change. That
+call is what keeps income accounting right, and it is why `set_rewards_hook`
+can be used exactly once - see [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md).
 
 `register_verified`, `register_verified_batch`, `freeze`, `unfreeze` and `revoke`
 sit outside that table because they belong to a fourth party: only the address
@@ -272,8 +297,8 @@ visible needs an identity claim on the entry, which is the compliance-module
 work in the roadmap.
 
 **The gate is in the token, not only in the markets.** `share-token` asks the
-registry on every `mint`, `transfer` and `transfer_from`, for both sides of the
-movement. A holder cannot hand shares to an uncleared address, an approved
+registry on every `mint`, `transfer`, `transfer_from` and `burn`, for both
+sides of the movement. A holder cannot hand shares to an uncleared address, an approved
 spender cannot deliver them there either, and a revoked holder keeps what they
 own but can no longer move it. Enforcing eligibility only in the sale and
 exchange contracts would leave a plain wallet-to-wallet transfer as the way
@@ -289,7 +314,7 @@ a document is not the same as an integration:
 | | Status |
 | --- | --- |
 | **SEP-41** token interface | **Implemented.** `share-token` exposes it; Freighter and stellar.expert read `SLR1` through it with no knowledge of this repository |
-| **SEP-12** KYC, **SEP-10** web auth | **Designed, not integrated** — the flow and the message sequence are in [docs/KYC.md](docs/KYC.md). What is missing is a licensed provider, which is a contract to sign rather than code to write: the registry already reserves a `kyc_provider` key that only that party can use, so wiring one in is one `set_kyc_provider` transaction and deleting the demo's self-serve `register` |
+| **SEP-12** KYC, **SEP-10** web auth | **Designed, not integrated** — the flow and the message sequence are in [docs/KYC.md](docs/KYC.md). What is missing is a licensed provider, which is a contract to sign rather than code to write: the registry already reserves a `kyc_provider` key that only that party can use, so wiring one in is one `set_kyc_provider` transaction and a build without the `demo` feature, which is what removes the self-serve `register` |
 | **SEP-24 / SEP-6** fiat ramps | **Roadmap.** Investors arrive with XLM today |
 
 Saying so here rather than letting a reader discover it: the eligibility
@@ -315,15 +340,26 @@ same ledger.
 **3. The deployed code is the published code.**
 
 ```bash
-cd contracts && stellar contract build
-cd ../scripts && npm run verify-wasm
+npm run build:contracts
+cd scripts && npm run verify-wasm
 ```
 
 This reads all five contract instances from RPC and compares three values: the
 wasm hash the network stores, the sha256 of the artifact you just built, and the
 hash recorded in `deployments/testnet.json`. All three must agree. Build with
 the pinned toolchain — Soroban embeds the contract spec, doc comments included,
-in the wasm, so even a comment edit changes the hash.
+in the wasm, so even a comment edit changes the hash. `build:contracts` builds
+the registry with the `demo` feature, which is what this testnet deployment
+runs; a plain `stellar contract build` produces the mainnet registry, without
+the self-serve `register`, and a different hash. The
+[verify-deployment workflow](../../actions/workflows/verify-deployment.yml)
+runs the same comparison on every push and once a day.
+
+Checks 4 and 5 send transactions signed by the deployment's own keys, so they
+run against a deployment you made yourself ([Run it locally](#run-it-locally)
+makes one in a few minutes). Every claim they prove about *this* deployment can
+also be read off the ledger: the roles are views on each contract and the admin
+account's signers are on the explorer.
 
 **4. The compliance controls actually bind.**
 
@@ -386,8 +422,8 @@ was in force the day they bought.
 | Tool | Version |
 | --- | --- |
 | Node | 24.18+ |
-| Rust | 1.97+ with the `wasm32v1-none` target |
-| Stellar CLI | 27.0 |
+| Rust | 1.100.1 with the `wasm32v1-none` target, pinned in `contracts/rust-toolchain.toml` |
+| Stellar CLI | 30.0.1 or newer in the 30 series, required by soroban-sdk 30 |
 | Wallet | [Freighter](https://freighter.app) on testnet |
 
 Deploying your own set of contracts is optional and needs a funded testnet key:
@@ -430,8 +466,10 @@ somebody typed.
 Checks:
 
 ```bash
-cd contracts && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test
-cd web && npx biome check src && npx tsc --noEmit && npm run build
+cd contracts && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings
+npm run test:contracts          # 171 tests, both registry variants
+npx biome ci . && npm test --workspaces --if-present
+npm run build --workspace web
 ```
 
 ## Documentation
@@ -446,17 +484,21 @@ cd web && npx biome check src && npx tsc --noEmit && npm run build
 | [docs/legal/](docs/legal/) | The reference legal pack itself — the ten documents of one deployment, with the entrypoint that enforces each operative clause |
 | [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md) | What is deliberately simplified, reviewer FAQ, roadmap to mainnet |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Hosting the dApp: why `web/` cannot be built in isolation, the Vercel settings, the one environment variable |
+| [docs/REVIEWING.md](docs/REVIEWING.md) | A ten-minute route through the code for a reviewer, and the list of known limits |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version, including the bugs our own review found |
+| [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | How to report a vulnerability; how to build, test and change the code |
 
 ## Repository layout
 
 ```
-contracts/             Soroban contracts (Rust), 155 unit tests
-  access/                the admin, operator and upgrade rules all five share
+contracts/             Soroban contracts (Rust), 171 tests
+  access/                the admin, operator, upgrade and TTL rules all five share
+  interfaces/            the typed interfaces the contracts call each other through
   compliance-registry/   who may hold shares, one instance for the whole platform
   share-token/           SLR1 balances and the transfer-time eligibility check
   asset-sale/            price, primary sale, buyback pool
   asset-exchange/        escrowed order book with a price band and commission
-  rewards-distributor/   income per share, per-holder claims
+  rewards-distributor/   income per share, per-holder claims, kept in step by the token
 scripts/               deploy, bindings, smoke test, wasm verification (TypeScript)
 web/                   Next.js dApp: Freighter, Soroban RPC, no backend
 packages/bindings/     generated typed clients, committed so the app builds without Rust

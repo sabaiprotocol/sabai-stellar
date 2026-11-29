@@ -70,7 +70,7 @@ cannot take anything while it is stopped.
 | Contract | Admin only | Admin or operator |
 | --- | --- | --- |
 | compliance-registry | `resume`, `set_participant`, `set_kyc_provider` | `pause` |
-| share-token | `mint`, `revoke_shares`, `set_terms` | — |
+| share-token | `mint`, `revoke_shares`, `set_terms`, `set_rewards_hook` *(once)* | — |
 | asset-sale | `set_price`, `withdraw_buyback`, `withdraw_shares` | `set_available` |
 | asset-exchange | — | `set_available`, `close_order_by` |
 | rewards-distributor | — | `deposit` |
