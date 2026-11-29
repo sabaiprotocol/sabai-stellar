@@ -7,13 +7,7 @@ import { rpc } from '@stellar/stellar-sdk';
 import deployment from '../../../deployments/testnet.json';
 import { HORIZON_URL, NETWORK_PASSPHRASE, RPC_URL } from '../config/network';
 
-export {
-  EXPLORER,
-  FRIENDBOT_URL,
-  HORIZON_URL,
-  NETWORK_PASSPHRASE,
-  RPC_URL,
-} from '../config/network';
+export { EXPLORER, FRIENDBOT_URL, HORIZON_URL, NETWORK_PASSPHRASE } from '../config/network';
 
 export const DEPLOYMENT = deployment;
 
@@ -56,7 +50,7 @@ const network = { networkPassphrase: NETWORK_PASSPHRASE, rpcUrl: RPC_URL };
 export const saleClient = once(
   () => new AssetSaleClient({ ...network, contractId: deployment.contracts.assetSale }),
 );
-export const shareClient = once(
+const shareClient = once(
   () => new ShareTokenClient({ ...network, contractId: deployment.contracts.shareToken }),
 );
 export const rewardsClient = once(
@@ -216,7 +210,7 @@ export interface Roles {
   pendingAdmin: string | null;
 }
 
-export async function fetchRoles(): Promise<Roles> {
+async function fetchRoles(): Promise<Roles> {
   const registry = registryClient();
   const [admin, operator, pending] = await Promise.all([
     registry.admin(),
@@ -229,8 +223,6 @@ export async function fetchRoles(): Promise<Roles> {
     pendingAdmin: pending.result ?? null,
   };
 }
-
-export type { Terms };
 
 /**
  * The legal wrapper the shares represent an interest in, or null when the
