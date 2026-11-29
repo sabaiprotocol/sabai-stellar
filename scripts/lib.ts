@@ -1,15 +1,16 @@
 ﻿import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Keypair, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 import dotenv from 'dotenv';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CONTRACTS_DIR = join(ROOT, 'contracts');
 export const WASM_DIR = join(CONTRACTS_DIR, 'target', 'wasm32v1-none', 'release');
 export const DEPLOYMENTS_FILE = join(ROOT, 'deployments', 'testnet.json');
+export const ENV_FILE = join(ROOT, '.env');
 
 export const NETWORK = 'testnet';
 export const RPC_URL = 'https://soroban-testnet.stellar.org';
@@ -142,37 +143,147 @@ export interface Env {
   kycProviderSecret: string | null;
 }
 
-export function loadEnv(): Env {
-  dotenv.config({ path: join(ROOT, '.env'), quiet: true });
-  const need = (name: string): string => {
-    const v = process.env[name];
-    if (!v) throw new Error(`Missing ${name} in .env (see .env.example)`);
-    return v;
+/** Where a variable is read from: `process.env` in the scripts, a plain object in the tests. */
+export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+/**
+ * `S...` and `G...`, the way a template spells "put a key here".
+ *
+ * An earlier `.env.example` shipped exactly these as values, and they are
+ * truthy: a copied template looked configured, and the first script to read it
+ * died inside the SDK's base32 decoder with "invalid encoded string" and no
+ * word about which of eleven variables it was reading.
+ */
+const PLACEHOLDER = /^[SG](\.{3}|…)$/;
+
+/** A variable's value, or `undefined` when it is unset, blank or a template placeholder. */
+export function envValue(source: EnvSource, name: string): string | undefined {
+  const value = source[name]?.trim();
+  return value && !PLACEHOLDER.test(value) ? value : undefined;
+}
+
+/**
+ * A secret seed from a named variable.
+ *
+ * The messages name the VARIABLE and never the value. A malformed secret is
+ * still most of a secret, and this text ends up in a terminal, a CI log or a
+ * screen recording.
+ */
+export function keypairFrom(source: EnvSource, name: string): Keypair {
+  const value = envValue(source, name);
+  if (!value) throw new Error(`${name} is not set`);
+  try {
+    return Keypair.fromSecret(value);
+  } catch {
+    throw new Error(`${name} is not a valid Stellar secret seed (56 characters, starting with S)`);
+  }
+}
+
+/** A `G…` address from a named variable. Same rule: the variable, not the value. */
+export function publicKeyFrom(source: EnvSource, name: string): string {
+  const value = envValue(source, name);
+  if (!value) throw new Error(`${name} is not set`);
+  if (!StrKey.isValidEd25519PublicKey(value)) {
+    throw new Error(`${name} is not a valid Stellar address (56 characters, starting with G)`);
+  }
+  return value;
+}
+
+/**
+ * Everything the scripts read from the environment, checked in one pass.
+ *
+ * Every problem is collected before anything is thrown, so a half-filled
+ * `.env` is fixed in one round rather than one variable per run. A secret and
+ * the address written next to it are also checked against each other: a pair
+ * that disagrees deploys contracts whose roles point at an account nobody here
+ * can sign for, and the first sign of it is a refused transaction much later.
+ */
+export function envFrom(source: EnvSource): Env {
+  const problems: string[] = [];
+  const attempt = <T>(read: () => T): T | undefined => {
+    try {
+      return read();
+    } catch (e) {
+      problems.push(e instanceof Error ? e.message : String(e));
+      return undefined;
+    }
   };
-  const deployerPublic = need('DEPLOYER_PUBLIC');
-  const kycProviderPublic = process.env.KYC_PROVIDER_PUBLIC || deployerPublic;
-  if (kycProviderPublic === deployerPublic) {
+  /** A secret, and the address that has to be the one it derives. */
+  const pair = (secretVar: string, publicVar: string): { secret: string; publicKey: string } => {
+    const keypair = attempt(() => keypairFrom(source, secretVar));
+    const publicKey = attempt(() => publicKeyFrom(source, publicVar));
+    if (keypair && publicKey && keypair.publicKey() !== publicKey) {
+      problems.push(`${publicVar} is not the address of ${secretVar}`);
+    }
+    return { secret: keypair?.secret() ?? '', publicKey: publicKey ?? '' };
+  };
+
+  const deployer = pair('DEPLOYER_SECRET', 'DEPLOYER_PUBLIC');
+  const admin = pair('ADMIN_SECRET', 'ADMIN_PUBLIC');
+  const operator = pair('OPERATOR_SECRET', 'OPERATOR_PUBLIC');
+  const treasury = pair('TREASURY_SECRET', 'TREASURY_PUBLIC');
+  const adminSignerSecrets = Array.from(
+    { length: ADMIN_SIGNER_COUNT },
+    (_, i) => attempt(() => keypairFrom(source, `ADMIN_SIGNER_${i + 1}_SECRET`))?.secret() ?? '',
+  );
+
+  // The one optional role. With neither variable set the deployer holds it;
+  // with either set, both are checked like any other pair.
+  const kycProviderSecret = envValue(source, 'KYC_PROVIDER_SECRET')
+    ? (attempt(() => keypairFrom(source, 'KYC_PROVIDER_SECRET'))?.secret() ?? null)
+    : null;
+  const kycProviderPublic = envValue(source, 'KYC_PROVIDER_PUBLIC')
+    ? (attempt(() => publicKeyFrom(source, 'KYC_PROVIDER_PUBLIC')) ?? '')
+    : deployer.publicKey;
+  if (
+    kycProviderSecret &&
+    kycProviderPublic &&
+    Keypair.fromSecret(kycProviderSecret).publicKey() !== kycProviderPublic
+  ) {
+    problems.push(
+      envValue(source, 'KYC_PROVIDER_PUBLIC')
+        ? 'KYC_PROVIDER_PUBLIC is not the address of KYC_PROVIDER_SECRET'
+        : 'KYC_PROVIDER_SECRET is set without KYC_PROVIDER_PUBLIC, so the role would fall back ' +
+            'to the deployer while the scripts sign with a different key - set both',
+    );
+  }
+
+  if (problems.length > 0) {
+    throw new Error(
+      `.env is not usable (see .env.example, or run \`npm run setup-multisig\` to generate ` +
+        `what is missing):\n${problems.map((p) => `  ${p}`).join('\n')}`,
+    );
+  }
+  return {
+    deployerSecret: deployer.secret,
+    deployerPublic: deployer.publicKey,
+    adminPublic: admin.publicKey,
+    adminSecret: admin.secret,
+    adminSignerSecrets,
+    operatorSecret: operator.secret,
+    operatorPublic: operator.publicKey,
+    treasuryPublic: treasury.publicKey,
+    treasurySecret: treasury.secret,
+    kycProviderPublic,
+    kycProviderSecret,
+  };
+}
+
+/** Read `.env` into `process.env`. Variables already set in the shell win. */
+export function loadDotenv(): void {
+  dotenv.config({ path: ENV_FILE, quiet: true });
+}
+
+export function loadEnv(): Env {
+  loadDotenv();
+  const env = envFrom(process.env);
+  if (env.kycProviderPublic === env.deployerPublic) {
     console.warn(
       'KYC_PROVIDER_PUBLIC is unset — the deployer will hold the provider role. ' +
         'Set a separate key so the role separation is visible on-chain.',
     );
   }
-  const adminSignerSecrets = Array.from({ length: ADMIN_SIGNER_COUNT }, (_, i) =>
-    need(`ADMIN_SIGNER_${i + 1}_SECRET`),
-  );
-  return {
-    deployerSecret: need('DEPLOYER_SECRET'),
-    deployerPublic,
-    adminPublic: need('ADMIN_PUBLIC'),
-    adminSecret: need('ADMIN_SECRET'),
-    adminSignerSecrets,
-    operatorSecret: need('OPERATOR_SECRET'),
-    operatorPublic: need('OPERATOR_PUBLIC'),
-    treasuryPublic: need('TREASURY_PUBLIC'),
-    treasurySecret: need('TREASURY_SECRET'),
-    kycProviderPublic,
-    kycProviderSecret: process.env.KYC_PROVIDER_SECRET || null,
-  };
+  return env;
 }
 
 /**
@@ -197,14 +308,23 @@ export function operatorKeypair(env: Env): Keypair {
 }
 
 /**
+ * A signing key that a script can do without: `null` when the variable is
+ * unset, and an error naming the variable when it is set and malformed - a
+ * typo in a secret must not read as "not configured" and quietly skip the
+ * step that needed it.
+ */
+export function optionalKeypair(name: string): Keypair | null {
+  loadDotenv();
+  return envValue(process.env, name) ? keypairFrom(process.env, name) : null;
+}
+
+/**
  * The KYC provider's signing key, when one is configured. Optional on purpose:
  * `smoke-buy` must stay runnable by a reviewer who has friendbot and nothing
  * else, and falls back to the self-serve `register` path without it.
  */
 export function kycProviderKeypair(): Keypair | null {
-  dotenv.config({ path: join(ROOT, '.env'), quiet: true });
-  const secret = process.env.KYC_PROVIDER_SECRET;
-  return secret ? Keypair.fromSecret(secret) : null;
+  return optionalKeypair('KYC_PROVIDER_SECRET');
 }
 
 /**
@@ -213,16 +333,50 @@ export function kycProviderKeypair(): Keypair | null {
  * play the issuer distributing a reward round.
  */
 export function deployerKeypair(): Keypair | null {
-  dotenv.config({ path: join(ROOT, '.env'), quiet: true });
-  const secret = process.env.DEPLOYER_SECRET;
-  return secret ? Keypair.fromSecret(secret) : null;
+  return optionalKeypair('DEPLOYER_SECRET');
 }
 
 /** The custody key: holds the issuance and funds the sale with a tranche. */
 export function treasuryKeypair(): Keypair | null {
-  dotenv.config({ path: join(ROOT, '.env'), quiet: true });
-  const secret = process.env.TREASURY_SECRET;
-  return secret ? Keypair.fromSecret(secret) : null;
+  return optionalKeypair('TREASURY_SECRET');
+}
+
+/**
+ * Set variables in the text of a `.env` file, and return the new text.
+ *
+ * A variable that is already there as a blank or a placeholder is filled in
+ * where it stands, next to the comment that explains it; anything else is
+ * appended. The LAST assignment of a name is the one edited, because that is
+ * the one dotenv reads - filling in an earlier duplicate would write a key
+ * that the next run does not see, and generate another.
+ */
+export function upsertEnvText(text: string, entries: [name: string, value: string][]): string {
+  const lines = text.split('\n');
+  const appended: string[] = [];
+  for (const [name, value] of entries) {
+    const assignment = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
+    let at = lines.length - 1;
+    while (at >= 0 && !assignment.test(lines[at] as string)) at--;
+    if (at >= 0) lines[at] = `${name}=${value}`;
+    else appended.push(`${name}=${value}`);
+  }
+  if (appended.length === 0) return lines.join('\n');
+  const body = lines.join('\n');
+  return `${body}${body === '' || body.endsWith('\n') ? '' : '\n'}${appended.join('\n')}\n`;
+}
+
+/**
+ * Replace a file's contents in one step: write beside it, then rename over it.
+ *
+ * A plain `writeFileSync` truncates first, so a crash or a full disk in the
+ * middle leaves half a file - and the files written this way are the `.env`
+ * holding every key and the record of what is deployed where.
+ */
+export function writeFileAtomic(path: string, text: string, mode?: number): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, mode === undefined ? {} : { mode });
+  renameSync(tmp, path);
 }
 
 const SEED = /\bS[A-Z2-7]{55}\b/g;

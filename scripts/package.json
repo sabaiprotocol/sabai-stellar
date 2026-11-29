@@ -17,13 +17,15 @@
     "deposit-round": "tsx deposit-round.ts",
     "verify-wasm": "tsx verify-wasm.ts",
     "bindings": "tsx gen-bindings.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^16.2.0",
     "dotenv": "^17.0.0"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
     "tsx": "^4.0.0"
   }
 }

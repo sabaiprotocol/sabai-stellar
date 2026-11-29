@@ -16,6 +16,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
+    "test": "npm test --workspaces --if-present",
     "audit": "npm audit --audit-level=moderate",
     "build:contracts": "cd contracts && stellar contract build --locked && stellar contract build --locked --package compliance-registry --features demo",
     "build:contracts:mainnet": "cd contracts && stellar contract build --locked",

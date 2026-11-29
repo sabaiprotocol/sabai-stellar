@@ -15,8 +15,7 @@ import {
   EXPLORER,
   fundViaFriendbot,
   kycProviderKeypair,
-  loadEnv,
-  operatorKeypair,
+  optionalKeypair,
   REWARD_ROUND_STROOPS,
   readDeployment,
 } from './lib.ts';
@@ -49,13 +48,13 @@ async function invoke(
 /**
  * The operator key, when one is configured. Optional on purpose: this script
  * has to stay runnable by a reviewer who has friendbot and nothing else.
+ *
+ * Only that one variable is read. Asking for the whole `.env` here - and
+ * treating any problem with it as "no operator" - used to skip the reward
+ * round silently because an unrelated key was missing or mistyped.
  */
 function configuredOperator(): Keypair | null {
-  try {
-    return operatorKeypair(loadEnv());
-  } catch {
-    return null;
-  }
+  return optionalKeypair('OPERATOR_SECRET');
 }
 
 async function main(): Promise<void> {

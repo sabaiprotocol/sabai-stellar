@@ -1,5 +1,6 @@
 /**
- * Turn the admin account into a real 2-of-3 multisig, and fund the operator.
+ * Turn the admin account into a real 2-of-3 multisig, and make sure every
+ * other key the deployment needs exists and is funded.
  *
  * This is Stellar account multisig, not a contract that imitates one. The
  * admin of all five contracts is an ordinary `G…` account whose signer list
@@ -17,17 +18,29 @@
  * half-configured, and the second transaction failing there would leave it
  * either single-signature or bricked.
  *
- * Keys missing from `.env` are generated and written back to it. Only the `G…`
- * addresses are printed - a secret on stdout ends up in terminal scrollback
- * and in any screen recording of the demo.
+ * Keys missing from `.env` are generated and written back to it - blank and
+ * the template's `S...` / `G...` placeholders count as missing, so a copy of
+ * `.env.example` is a valid starting point. Only the `G…` addresses are
+ * printed: a secret on stdout ends up in terminal scrollback and in any screen
+ * recording of the demo.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import { Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { ADMIN_QUORUM, ADMIN_SIGNER_COUNT, EXPLORER, fundViaFriendbot, ROOT } from './lib.ts';
+import {
+  ADMIN_QUORUM,
+  ADMIN_SIGNER_COUNT,
+  ENV_FILE,
+  EXPLORER,
+  envValue,
+  fundViaFriendbot,
+  keypairFrom,
+  loadDotenv,
+  publicKeyFrom,
+  upsertEnvText,
+  writeFileAtomic,
+} from './lib.ts';
 
 const HORIZON_URL = 'https://horizon-testnet.stellar.org';
-const ENV_FILE = join(ROOT, '.env');
 /** Enough for fees on the admin's own transactions; friendbot gives 10 000. */
 const BASE_FEE_MULTIPLIER = 100;
 
@@ -47,9 +60,16 @@ interface Managed {
   generated: boolean;
 }
 
-function appendToEnv(lines: string[]): void {
-  const text = readFileSync(ENV_FILE, 'utf8');
-  appendFileSync(ENV_FILE, `${text.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`);
+/**
+ * Write variables into `.env` and into this process, so the rest of the run -
+ * and `deploy`, when `redeploy` calls it next - sees what was just generated.
+ * The file is created if it is not there: the first thing a new checkout runs
+ * should not fail on a missing file it was about to fill in anyway.
+ */
+function saveToEnv(entries: [name: string, value: string][]): void {
+  const text = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, 'utf8') : '';
+  writeFileAtomic(ENV_FILE, upsertEnvText(text, entries), 0o600);
+  for (const [name, value] of entries) process.env[name] = value;
 }
 
 /**
@@ -61,21 +81,24 @@ function appendToEnv(lines: string[]): void {
  * cheaper than a confusing "Missing ADMIN_PUBLIC" three commands later.
  */
 function ensureKey(secretVar: string, publicVar?: string): Managed {
-  const existing = process.env[secretVar];
-  if (existing) {
-    const keypair = Keypair.fromSecret(existing);
-    if (publicVar && !process.env[publicVar]) {
-      appendToEnv([`${publicVar}=${keypair.publicKey()}`]);
-      process.env[publicVar] = keypair.publicKey();
+  if (envValue(process.env, secretVar)) {
+    // Throws naming the variable if the seed is malformed, rather than the
+    // SDK's "invalid encoded string", which names nothing.
+    const keypair = keypairFrom(process.env, secretVar);
+    if (publicVar && !envValue(process.env, publicVar)) {
+      saveToEnv([[publicVar, keypair.publicKey()]]);
+    } else if (publicVar && publicKeyFrom(process.env, publicVar) !== keypair.publicKey()) {
+      // Not repaired silently: one of the two is wrong, and only the person
+      // who wrote them knows which. Overwriting the address could re-point a
+      // role at a key they did not mean to use.
+      throw new Error(`${publicVar} is not the address of ${secretVar}`);
     }
     return { name: secretVar, keypair, generated: false };
   }
   const keypair = Keypair.random();
-  const lines = [`${secretVar}=${keypair.secret()}`];
-  if (publicVar) lines.push(`${publicVar}=${keypair.publicKey()}`);
-  appendToEnv(lines);
-  process.env[secretVar] = keypair.secret();
-  if (publicVar) process.env[publicVar] = keypair.publicKey();
+  const entries: [string, string][] = [[secretVar, keypair.secret()]];
+  if (publicVar) entries.push([publicVar, keypair.publicKey()]);
+  saveToEnv(entries);
   return { name: secretVar, keypair, generated: true };
 }
 
@@ -91,18 +114,48 @@ async function ensureFunded(horizon: Horizon.Server, publicKey: string): Promise
 }
 
 export async function runSetupMultisig(): Promise<void> {
-  const { config } = await import('dotenv');
-  config({ path: ENV_FILE, quiet: true });
+  loadDotenv();
 
   const horizon = new Horizon.Server(HORIZON_URL);
 
+  // Decided before anything is generated: is this a `.env` nobody has
+  // deployed from yet?
+  const freshEnv = !envValue(process.env, 'DEPLOYER_SECRET');
+
+  const deployer = ensureKey('DEPLOYER_SECRET', 'DEPLOYER_PUBLIC');
   const admin = ensureKey('ADMIN_SECRET', 'ADMIN_PUBLIC');
   const signers = Array.from({ length: ADMIN_SIGNER_COUNT }, (_, i) =>
     ensureKey(`ADMIN_SIGNER_${i + 1}_SECRET`),
   );
   const operator = ensureKey('OPERATOR_SECRET', 'OPERATOR_PUBLIC');
+  const treasury = ensureKey('TREASURY_SECRET', 'TREASURY_PUBLIC');
+  // The KYC provider is the one role with a documented fallback: left unset,
+  // the deployer holds it. A deployment made that way has the DEPLOYER's
+  // address in its registry, so generating a provider key into an existing
+  // `.env` would make every later script sign with a key the registry has
+  // never heard of. A separate provider is therefore generated only alongside
+  // a brand-new deployer, where there is no deployment for it to contradict;
+  // a provider key that is already configured is funded and otherwise left
+  // exactly as it was written.
+  const provider: Managed | null = freshEnv
+    ? ensureKey('KYC_PROVIDER_SECRET', 'KYC_PROVIDER_PUBLIC')
+    : envValue(process.env, 'KYC_PROVIDER_SECRET')
+      ? {
+          name: 'KYC_PROVIDER_SECRET',
+          keypair: keypairFrom(process.env, 'KYC_PROVIDER_SECRET'),
+          generated: false,
+        }
+      : null;
 
-  const generated = [admin, ...signers, operator].filter((k) => k.generated);
+  const accounts: [role: string, key: Managed][] = [
+    ['deployer', deployer],
+    ['admin', admin],
+    ['operator', operator],
+    ['treasury', treasury],
+  ];
+  if (provider) accounts.push(['kyc provider', provider]);
+
+  const generated = [...accounts.map(([, key]) => key), ...signers].filter((k) => k.generated);
   if (generated.length > 0) {
     console.log(`Generated ${generated.length} key(s) and wrote them to .env (gitignored):`);
     for (const k of generated)
@@ -110,14 +163,12 @@ export async function runSetupMultisig(): Promise<void> {
   }
 
   console.log('\nFunding accounts...');
+  for (const [role, key] of accounts) {
+    const address = key.keypair.publicKey();
+    const fresh = await ensureFunded(horizon, address);
+    console.log(`  ${role.padEnd(13)}${address}${fresh ? ' (funded)' : ' (already exists)'}`);
+  }
   const adminAddress = admin.keypair.publicKey();
-  console.log(
-    `  admin      ${adminAddress}${(await ensureFunded(horizon, adminAddress)) ? ' (funded)' : ' (already exists)'}`,
-  );
-  const operatorAddress = operator.keypair.publicKey();
-  console.log(
-    `  operator   ${operatorAddress}${(await ensureFunded(horizon, operatorAddress)) ? ' (funded)' : ' (already exists)'}`,
-  );
   // The signers never source a transaction of their own - they only add
   // signatures to the admin account's - so they need no balance and no
   // account. That is the point of account-level multisig: three keys, one
