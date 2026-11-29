@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_ERRORS,
   clampAmount,
+  externalHref,
   formatAmount,
   formatBps,
   formatDate,
@@ -149,6 +150,34 @@ describe('dates', () => {
 
   it('turns a ledger timestamp in seconds into a date', () => {
     expect(ledgerTime(1_785_000_000n).getTime()).toBe(1_785_000_000_000);
+  });
+});
+
+describe('externalHref', () => {
+  it.each([
+    ['https://example.org/terms.pdf', 'https://example.org/terms.pdf'],
+    ['  https://example.org/a b  ', 'https://example.org/a%20b'],
+    [
+      'ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
+      'ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
+    ],
+  ])('links %j', (uri, href) => {
+    expect(externalHref(uri)).toBe(href);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    ' javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'http://example.org/terms.pdf',
+    'file:///etc/passwd',
+    'vbscript:msgbox(1)',
+    '/relative/path',
+    'not a uri',
+    '',
+  ])('refuses %j', (uri) => {
+    expect(externalHref(uri)).toBeNull();
   });
 });
 

@@ -12,7 +12,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { type DemoDocument, DOCUMENTS } from '@/config/documents';
 import { readFailure, useSaleState, useTerms } from '@/hooks/useChainData';
-import { formatAmount, formatXlm } from '@/lib/format';
+import { externalHref, formatAmount, formatXlm } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
 import styles from './AssetDetailsModal.module.scss';
 
@@ -58,6 +58,19 @@ const CONTRACTS: { name: string; id: string; wasm?: string }[] = [
   },
   { name: 'Native XLM (Stellar Asset Contract)', id: DEPLOYMENT.contracts.nativeSac },
 ];
+
+/** The issuer's document link - linked only under a scheme a document can use. */
+function AnchoredUri({ uri }: { uri: string }) {
+  const href = externalHref(uri);
+  if (href === null) {
+    return <>{uri} (not linked: only https and ipfs addresses are opened from here)</>;
+  }
+  return (
+    <a href={href} target='_blank' rel='noreferrer'>
+      {uri}
+    </a>
+  );
+}
 
 /** Asset overview: gallery, header, tabs, and a document reader on top. */
 export function AssetDetailsModal({ onClose }: Props) {
@@ -325,15 +338,7 @@ export function AssetDetailsModal({ onClose }: Props) {
                       </div>
                       <div>
                         <dt>Anchored bundle</dt>
-                        <dd>
-                          {terms ? (
-                            <a href={terms.uri} target='_blank' rel='noreferrer'>
-                              {terms.uri}
-                            </a>
-                          ) : (
-                            '…'
-                          )}
-                        </dd>
+                        <dd>{terms ? <AnchoredUri uri={terms.uri} /> : '…'}</dd>
                       </div>
                       <div>
                         <dt>sha256</dt>

@@ -93,6 +93,27 @@ export function ledgerTime(seconds: bigint): Date {
   return new Date(Number(seconds) * 1000);
 }
 
+/** Schemes a document anchored on-chain can sensibly be linked under. */
+const DOCUMENT_SCHEMES = new Set(['https:', 'ipfs:']);
+
+/**
+ * A URI read from the chain, as something safe to put in an `href` - or null.
+ *
+ * `terms.uri` is whatever the issuer stored, and an anchor will happily run
+ * `javascript:` or open a `data:` page under this origin's name. Only the two
+ * schemes a document can live under are let through; the rest is shown as
+ * text, not linked.
+ */
+export function externalHref(uri: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(uri.trim());
+  } catch {
+    return null;
+  }
+  return DOCUMENT_SCHEMES.has(url.protocol) ? url.href : null;
+}
+
 export type ContractErrors = Record<number, string>;
 
 /**
