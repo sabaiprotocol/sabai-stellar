@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Reproducible-build check: prove that the bytes running on the network are
  * the bytes this repository builds.
  *

@@ -1,4 +1,4 @@
-﻿import styles from './AllocationDonut.module.scss';
+import styles from './AllocationDonut.module.scss';
 
 interface Props {
   /** Total issued for this asset - the denominator, fixed at deployment. */

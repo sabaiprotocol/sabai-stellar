@@ -1,4 +1,4 @@
-﻿# Sabai — Fractional Real-World Assets on Stellar
+# Sabai — Fractional Real-World Assets on Stellar
 
 Buy a fractional share of a tokenized property, sell it back, trade it peer to
 peer, collect rental income. End to end on **Stellar testnet**, five Soroban

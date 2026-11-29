@@ -1,4 +1,4 @@
-﻿# Design notes: what is simplified, and the questions a reviewer asks first
+# Design notes: what is simplified, and the questions a reviewer asks first
 
 This is a proof of concept built in a short window, and cutting scope honestly
 is part of the deliverable. Everything below is a decision, not an oversight.

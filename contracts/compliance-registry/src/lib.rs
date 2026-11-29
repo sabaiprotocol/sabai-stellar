@@ -1,4 +1,4 @@
-﻿//! Who is allowed to hold shares.
+//! Who is allowed to hold shares.
 //!
 //! One registry serves every asset on the platform: an investor is verified
 //! once and can then hold shares of any asset issued against this registry,

@@ -1,4 +1,4 @@
-﻿import {
+import {
   getAddress,
   getNetwork,
   isAllowed,

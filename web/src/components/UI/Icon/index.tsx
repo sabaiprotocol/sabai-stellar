@@ -1,4 +1,4 @@
-﻿import type { IconName } from '@/assets/sprite/types';
+import type { IconName } from '@/assets/sprite/types';
 
 interface Props {
   name: IconName;

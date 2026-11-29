@@ -1,4 +1,4 @@
-﻿# Architecture: what belongs on-chain, and what a production deployment adds
+# Architecture: what belongs on-chain, and what a production deployment adds
 
 The PoC has no backend. That is a property of the demonstration, not a claim
 that a production platform needs no servers. This document draws the line we

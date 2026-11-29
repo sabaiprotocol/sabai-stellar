@@ -1,4 +1,4 @@
-﻿# Investor eligibility: the on-chain gate and the provider behind it
+# Investor eligibility: the on-chain gate and the provider behind it
 
 Nothing moves shares in this PoC unless the `compliance-registry` contract lists
 the address. This document covers where that list is written from, what already

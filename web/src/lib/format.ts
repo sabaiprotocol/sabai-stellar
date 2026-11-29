@@ -1,4 +1,4 @@
-﻿const STROOPS_IN_XLM = 10_000_000n;
+const STROOPS_IN_XLM = 10_000_000n;
 /** Every amount a contract here takes is an i128. */
 const I128_MAX = 2n ** 127n - 1n;
 

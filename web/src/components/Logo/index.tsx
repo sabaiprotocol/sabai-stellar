@@ -1,4 +1,4 @@
-﻿import styles from './Logo.module.scss';
+import styles from './Logo.module.scss';
 
 /**
  * Official Sabai logotype, inlined so it recolors with the theme

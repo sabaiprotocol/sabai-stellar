@@ -1,4 +1,4 @@
-﻿import { Address, type rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Address, type rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { DEPLOYMENT, rpcServer } from './stellar';
 
 /**

@@ -1,4 +1,4 @@
-﻿import deployment from '../../../deployments/testnet.json';
+import deployment from '../../../deployments/testnet.json';
 import { formatAmount } from '../lib/format';
 
 /** Shares issued for this asset. Fixed at deployment: the token mints once. */

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';

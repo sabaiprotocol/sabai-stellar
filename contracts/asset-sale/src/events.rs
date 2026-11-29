@@ -1,4 +1,4 @@
-﻿use soroban_sdk::{contractevent, Address};
+use soroban_sdk::{contractevent, Address};
 
 /// Published on every successful purchase - the primary event an indexer
 /// would follow. `cost` is what the buyer paid in total; `commission` is the

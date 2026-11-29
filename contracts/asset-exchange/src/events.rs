@@ -1,4 +1,4 @@
-﻿use soroban_sdk::{contractevent, Address};
+use soroban_sdk::{contractevent, Address};
 
 /// A seller escrowed shares and opened an order
 #[contractevent(data_format = "vec")]

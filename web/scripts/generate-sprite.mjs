@@ -1,4 +1,4 @@
-﻿/* Bundles src/assets/svgicons/*.svg into public/sprite.svg and writes the
+/* Bundles src/assets/svgicons/*.svg into public/sprite.svg and writes the
    matching IconName union, so <Icon name> only accepts icons that exist. */
 import fs from 'node:fs';
 import path from 'node:path';

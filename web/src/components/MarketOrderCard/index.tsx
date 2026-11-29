@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { ImageGallery } from '@/components/ImageGallery';
 import { Button } from '@/components/UI/Button';

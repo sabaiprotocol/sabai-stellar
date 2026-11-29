@@ -1,4 +1,4 @@
-﻿//! Secondary market for fractional shares, settled in the payment token.
+//! Secondary market for fractional shares, settled in the payment token.
 //!
 //! A sell-side escrow order book with no matching engine, mirroring the
 //! secondary market Sabai runs in production on Polygon. A seller locks shares

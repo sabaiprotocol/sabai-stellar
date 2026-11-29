@@ -1,4 +1,4 @@
-﻿# Why Stellar, measured on both chains
+# Why Stellar, measured on both chains
 
 The Polygon column here is not a benchmark. It is **2,285 real mainnet
 transactions** from five Sabai assets — Layan Green Park L-111 and Layan Verde

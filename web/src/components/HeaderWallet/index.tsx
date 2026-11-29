@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
