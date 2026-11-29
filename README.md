@@ -222,17 +222,17 @@ per-transaction links and the current status of each asset:
   Polygon means pushing to every holder in batches: **189** `addRewardsGroup`
   transactions in this window, largest batch **1,595,393 gas**, driven by a
   backend that keeps the holder list. That one operation ate a third of all the
-  gas these five assets spent. Soroban needs one `deposit` (0.0023 XLM) whether
+  gas these five assets spent. Soroban needs one `deposit` (0.0009 XLM) whether
   the asset has 20 holders or 20,000, and keeps no holder list at all.
 - **Predictability, not price.** The same Polygon operation cost between $0.0001
   and $0.0291 depending on the week: a **31x to 294x** spread per operation, and
   a buy alone swung 140x. Two consecutive warm runs of the whole Soroban
-  lifecycle landed within **0.09%** of each other, and five of the nine
+  lifecycle landed within **0.07%** of each other, and five of the nine
   operations were bit-identical. Soroban prices the resources a transaction
   touches, and simulation returns the number before the investor signs. At
-  today's prices Stellar is *not* uniformly cheaper: buying costs about 4x what
-  it does on Polygon, because a purchase here also does the reward-accounting
-  work Polygon's backend does off-chain.
+  these prices Stellar is *not* cheaper per transaction: a first purchase costs
+  about 7x what it does on Polygon, because it also does the income accounting
+  Polygon's backend does off-chain and pays rent on the entries it creates.
 - **One signature instead of two.** `require_auth` authorizes the exact
   sub-invocation inside one transaction, so ERC-20's `approve` + call collapses
   into a single prompt. Three of the measured flows lose a signature, and a
