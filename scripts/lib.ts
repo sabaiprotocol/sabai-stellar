@@ -1,6 +1,6 @@
 ﻿import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, Networks, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
@@ -556,8 +556,13 @@ export function upsertEnvText(text: string, entries: [name: string, value: strin
 export function writeFileAtomic(path: string, text: string, mode?: number): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, mode === undefined ? {} : { mode });
-  renameSync(tmp, path);
+  try {
+    writeFileSync(tmp, text, mode === undefined ? {} : { mode });
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 const SEED = /\bS[A-Z2-7]{55}\b/g;
@@ -696,6 +701,33 @@ export function fundViaFriendbot(publicKey: string): Promise<Response> {
   );
 }
 
+/**
+ * The five contracts of a deployment, in the order they are deployed.
+ *
+ * One table for what used to be four: the key each has in the deployment
+ * file, the name its crate goes by, the wasm artifact the build produces for
+ * it and the directory its generated bindings live in.
+ */
+export const CONTRACTS = [
+  {
+    key: 'registry',
+    name: 'compliance-registry',
+    wasm: 'compliance_registry.wasm',
+    bindings: 'registry',
+  },
+  { key: 'shareToken', name: 'share-token', wasm: 'share_token.wasm', bindings: 'share-token' },
+  { key: 'assetSale', name: 'asset-sale', wasm: 'asset_sale.wasm', bindings: 'asset-sale' },
+  { key: 'exchange', name: 'asset-exchange', wasm: 'asset_exchange.wasm', bindings: 'exchange' },
+  {
+    key: 'rewards',
+    name: 'rewards-distributor',
+    wasm: 'rewards_distributor.wasm',
+    bindings: 'rewards',
+  },
+] as const;
+
+export type ContractKey = (typeof CONTRACTS)[number]['key'];
+
 export interface Deployment {
   network: string;
   protocolVersion: number;
@@ -717,43 +749,114 @@ export interface Deployment {
     kycProvider: string;
   };
   governance: { quorum: number; signers: number; adminAccountLink: string };
-  contracts: {
-    registry: string;
-    shareToken: string;
-    assetSale: string;
-    exchange: string;
-    rewards: string;
-    nativeSac: string;
-  };
-  links: {
-    registry: string;
-    shareToken: string;
-    assetSale: string;
-    exchange: string;
-    rewards: string;
-  };
+  contracts: Record<ContractKey, string> & { nativeSac: string };
+  links: Record<ContractKey, string>;
   /** sha256 of the wasm deployed for each contract - see `npm run verify-wasm`. */
-  wasmHashes: {
-    registry: string;
-    shareToken: string;
-    assetSale: string;
-    exchange: string;
-    rewards: string;
-  };
+  wasmHashes: Record<ContractKey, string>;
+  /**
+   * The git commit each contract's wasm was built from, so "which source is
+   * this?" has an answer that does not depend on anyone's memory. Ends in
+   * `-dirty` when `contracts/` had uncommitted changes at build time, which
+   * means the commit alone will NOT reproduce the hash above.
+   *
+   * Per contract because `upgrade` replaces them one at a time. Absent from
+   * records written before this field existed.
+   */
+  wasmCommits?: Partial<Record<ContractKey, string>>;
   exchange: { commissionBps: number; minRateStroops: string; maxRateStroops: string };
 }
 
-export function writeDeployment(d: Deployment): void {
-  const file = deploymentsFile();
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(d, null, 2)}\n`);
+/**
+ * A deployment that has started and not finished.
+ *
+ * `deploy` creates five contracts and then sends over a dozen transactions to
+ * configure them. This is written after every one of those, so a failure half
+ * way leaves a record of what exists - and the next run continues from it
+ * instead of deploying five more contracts and orphaning the first five.
+ *
+ * It lives under `pending` in the same file as the finished record, which is
+ * left untouched until the new deployment is complete: everything that reads
+ * the file keeps seeing one consistent set of contracts.
+ */
+export interface PendingDeployment {
+  startedAt: string;
+  contracts: Partial<Deployment['contracts']>;
+  wasmHashes: Partial<Record<ContractKey, string>>;
+  wasmCommits: Partial<Record<ContractKey, string>>;
+  /** Keys of the steps that have completed. */
+  done: string[];
+}
+
+type DeploymentFile = Partial<Deployment> & { pending?: PendingDeployment };
+
+function readDeploymentFile(file: string): DeploymentFile {
+  if (!existsSync(file)) return {};
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${file} does not contain a deployment record`);
+  }
+  return parsed as DeploymentFile;
+}
+
+function writeDeploymentFile(file: string, content: DeploymentFile): void {
+  writeFileAtomic(file, `${JSON.stringify(content, null, 2)}\n`);
+}
+
+/** The finished deployment on the current network. */
+export function readDeployment(file = deploymentsFile()): Deployment {
+  const { pending, ...record } = readDeploymentFile(file);
+  if (!record.contracts) {
+    throw new Error(
+      pending
+        ? `${file} records a deployment that was started and not finished — run \`npm run deploy\` to continue it`
+        : `${file} not found — run \`npm run deploy\` first`,
+    );
+  }
+  return record as Deployment;
+}
+
+/** Replace the finished record. An unfinished deployment in the same file is kept. */
+export function writeDeployment(d: Deployment, file = deploymentsFile()): void {
+  const { pending } = readDeploymentFile(file);
+  writeDeploymentFile(file, pending ? { ...d, pending } : d);
+}
+
+/** The unfinished deployment, if there is one. */
+export function readPendingDeployment(file = deploymentsFile()): PendingDeployment | null {
+  return readDeploymentFile(file).pending ?? null;
+}
+
+/** Checkpoint an unfinished deployment, next to whatever finished record is there. */
+export function writePendingDeployment(p: PendingDeployment, file = deploymentsFile()): void {
+  const { pending: _replaced, ...record } = readDeploymentFile(file);
+  writeDeploymentFile(file, { ...record, pending: p });
+}
+
+/** The deployment is finished: it becomes the record, and the checkpoint goes. */
+export function completeDeployment(d: Deployment, file = deploymentsFile()): void {
+  writeDeploymentFile(file, d);
   console.log(`\nDeployment written → ${file}`);
 }
 
-export function readDeployment(): Deployment {
-  const file = deploymentsFile();
-  if (!existsSync(file)) {
-    throw new Error(`${file} not found — run \`npm run deploy\` first`);
+/**
+ * The commit the working tree is at, for the record of what a wasm was built
+ * from. `-dirty` is appended when `contracts/` has uncommitted changes - the
+ * one case where the commit does not identify the source that was compiled.
+ */
+export function sourceCommit(): string {
+  const git = (args: string[]): string =>
+    execFileSync('git', args, {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  try {
+    const head = git(['rev-parse', 'HEAD']);
+    const dirty = git(['status', '--porcelain', '--', 'contracts']) !== '';
+    return dirty ? `${head}-dirty` : head;
+  } catch {
+    // Not a checkout (a source tarball), or no git on PATH. The deployment is
+    // still valid; it just cannot say where it came from.
+    return 'unknown';
   }
-  return JSON.parse(readFileSync(file, 'utf8')) as Deployment;
 }

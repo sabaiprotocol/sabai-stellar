@@ -16,11 +16,15 @@
  * ago shows an empty feed however busy its ledger history is.
  *
  * The keys it generates go to `deployments/demo-wallets.json`, which is
- * gitignored. Only `G…` addresses are printed, for the same reason
+ * gitignored - each one as its wallet is created, so a run that fails later
+ * has still kept the key of every wallet it funded. A rerun picks up from the
+ * ledger rather than from a checkpoint: the plan is sized to what the sale
+ * still holds above the target, so shares already distributed are not
+ * distributed again. Only `G…` addresses are printed, for the same reason
  * `setup-multisig` prints only those: a secret on stdout ends up in terminal
  * scrollback and in any recording of the run.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Address, Keypair, nativeToScVal, type rpc, xdr } from '@stellar/stellar-sdk';
 import {
@@ -36,6 +40,7 @@ import {
   SHARE_PRICE_STROOPS,
   treasuryKeypair,
   txLink,
+  writeFileAtomic,
 } from './lib.ts';
 import { FeeLog, invoke, server, view, xlm } from './tx.ts';
 
@@ -121,12 +126,35 @@ function planFor(wanted: bigint): bigint[] {
   return scaled.filter((n) => n > 0n);
 }
 
+const WALLETS_FILE = join(ROOT, 'deployments', 'demo-wallets.json');
+
+/**
+ * Write a new wallet's keys to `deployments/demo-wallets.json`, now.
+ *
+ * Appended, never replaced: a top-up run creates no wallets, and truncating
+ * the file would strand every holder from the run before. And written the
+ * moment the key exists, before friendbot is even asked - the keys used to be
+ * saved after the last stage, so a failure anywhere in six stages of live
+ * transactions left funded wallets holding shares with no key on disk.
+ */
+function recordWallet(keypair: Keypair): void {
+  const existing: unknown = existsSync(WALLETS_FILE)
+    ? JSON.parse(readFileSync(WALLETS_FILE, 'utf8'))
+    : [];
+  if (!Array.isArray(existing)) {
+    throw new Error(`${WALLETS_FILE} is not a list of wallets; move it aside and run again`);
+  }
+  const rows = [...existing, { public: keypair.publicKey(), secret: keypair.secret() }];
+  writeFileAtomic(WALLETS_FILE, `${JSON.stringify(rows, null, 2)}\n`, 0o600);
+}
+
 /**
  * A funded account, retrying friendbot rather than aborting a fourteen-wallet
  * run because one request was rate-limited.
  */
 async function fundNewAccount(attempts = 4): Promise<Keypair> {
   const keypair = Keypair.random();
+  recordWallet(keypair);
   for (let i = 1; i <= attempts; i++) {
     const res = await fundViaFriendbot(keypair.publicKey());
     if (res.ok) return keypair;
@@ -378,23 +406,6 @@ async function main(): Promise<void> {
       signers: [h.keypair],
     });
     console.log(`  claimed ${xlm(claimable)} XLM`);
-  }
-
-  // ------------------------------------------------------------------- //
-  // Appended, never replaced. A top-up run creates no wallets, and truncating
-  // the file to an empty list would strand every holder from the run before -
-  // their shares would be unreachable, which on testnet costs nothing and is
-  // still the wrong thing for a script to do quietly.
-  if (holders.length > 0) {
-    const walletsFile = join(ROOT, 'deployments', 'demo-wallets.json');
-    const existing: unknown[] = existsSync(walletsFile)
-      ? JSON.parse(readFileSync(walletsFile, 'utf8'))
-      : [];
-    const rows = [
-      ...existing,
-      ...holders.map((h) => ({ public: h.keypair.publicKey(), secret: h.keypair.secret() })),
-    ];
-    writeFileSync(walletsFile, `${JSON.stringify(rows, null, 2)}\n`);
   }
 
   const left = await remainingShares(rpcServer, source, d.contracts.assetSale);

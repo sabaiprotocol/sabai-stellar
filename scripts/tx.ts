@@ -407,6 +407,31 @@ export async function view(
   return scValToNative(sim.result.retval);
 }
 
+/**
+ * The wasm hash the network currently has for a contract id, or `null` when
+ * there is no such contract on this network.
+ *
+ * Read from the ledger rather than from the deployment file: the file records
+ * what was deployed, and every caller of this is checking whether those two
+ * have drifted apart.
+ */
+export async function onChainWasmHash(
+  rpcServer: rpc.Server,
+  contractId: string,
+): Promise<string | null> {
+  const instanceKey = new Contract(contractId).getFootprint();
+  const { entries } = await ask(`reading the instance of ${contractId}`, () =>
+    rpcServer.getLedgerEntries(instanceKey),
+  );
+  const entry = entries[0];
+  if (!entry) return null;
+  const executable = entry.val.contractData().val().instance().executable();
+  if (executable.switch().name !== 'contractExecutableWasm') {
+    throw new Error(`${contractId} is not a wasm contract`);
+  }
+  return executable.wasmHash().toString('hex');
+}
+
 /** What the network actually charged, collected for the tables in the docs. */
 export class FeeLog {
   private readonly rows: { op: string; stroops: bigint; hash: string }[] = [];

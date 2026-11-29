@@ -14,6 +14,12 @@
  * at the hash they are on, so this is safe to run repeatedly and its output
  * says what actually changed.
  *
+ * The deployment file is rewritten after EACH contract, with its new hash and
+ * the git commit the wasm was built from, so a run that fails on the fourth
+ * contract has still recorded the first three. If a run dies between an
+ * upgrade landing and the file being written, the next run notices that the
+ * ledger is ahead of the record and corrects it.
+ *
  * An upgrade that changes the SHAPE of stored data needs a migration call
  * afterwards; this script does not attempt one, because what that call is
  * depends entirely on the change. Adding a new storage key is the safe case:
@@ -22,71 +28,66 @@
  */
 
 import { join } from 'node:path';
-import { Address, nativeToScVal, type rpc, xdr } from '@stellar/stellar-sdk';
+import { nativeToScVal, type rpc } from '@stellar/stellar-sdk';
 import {
   ADMIN_QUORUM,
   ADMIN_SIGNER_COUNT,
   adminQuorum,
   buildContracts,
+  CONTRACTS,
+  type ContractKey,
+  type Deployment,
+  errorMessage,
   loadEnv,
   readDeployment,
+  sourceCommit,
   stellar,
   txLink,
   WASM_DIR,
   wasmHash,
   writeDeployment,
 } from './lib.ts';
-import { invoke, server, xlm } from './tx.ts';
-
-/** Contract key in the deployment file -> the artifact that builds it. */
-const ARTIFACTS = {
-  registry: 'compliance_registry.wasm',
-  shareToken: 'share_token.wasm',
-  assetSale: 'asset_sale.wasm',
-  exchange: 'asset_exchange.wasm',
-  rewards: 'rewards_distributor.wasm',
-} as const;
-
-type ContractKey = keyof typeof ARTIFACTS;
-
-/** What `npm run upgrade -- <name>` accepts, in the deployment file's terms. */
-const ALIASES: Record<string, ContractKey> = {
-  registry: 'registry',
-  'compliance-registry': 'registry',
-  'share-token': 'shareToken',
-  sharetoken: 'shareToken',
-  'asset-sale': 'assetSale',
-  sale: 'assetSale',
-  'asset-exchange': 'exchange',
-  exchange: 'exchange',
-  'rewards-distributor': 'rewards',
-  rewards: 'rewards',
-};
+import { adminInvoker, onChainWasmHash, server, xlm } from './tx.ts';
 
 /**
- * The wasm hash the network currently has for a contract id.
- *
- * Read from the ledger rather than from the deployment file: the file records
- * what was deployed, and the point of this check is to catch the case where
- * those two have drifted apart.
+ * What `npm run upgrade -- <name>` accepts: a contract's crate name, its key
+ * in the deployment file or its bindings directory, in any case.
  */
-async function onChainHash(rpcServer: rpc.Server, contractId: string): Promise<string> {
-  const entry = xdr.LedgerKey.contractData(
-    new xdr.LedgerKeyContractData({
-      contract: Address.fromString(contractId).toScAddress(),
-      key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
-    }),
-  );
-  const { entries } = await rpcServer.getLedgerEntries(entry);
-  if (entries.length === 0) throw new Error(`${contractId} has no instance on this network`);
-  const instance = entries[0].val.contractData().val().instance();
-  const executable = instance.executable();
-  if (executable.switch() !== xdr.ContractExecutableType.contractExecutableWasm()) {
-    throw new Error(`${contractId} is not a wasm contract`);
-  }
-  return executable.wasmHash().toString('hex');
+const ALIASES: Record<string, ContractKey> = {
+  ...Object.fromEntries(
+    CONTRACTS.flatMap(({ key, name, bindings }) => [
+      [name, key],
+      [bindings, key],
+      [key.toLowerCase(), key],
+    ]),
+  ),
+  sale: 'assetSale',
+};
+
+/** The hash a deployed contract is running. It has to exist: this is an upgrade. */
+async function liveHash(rpcServer: rpc.Server, contractId: string): Promise<string> {
+  const hash = await onChainWasmHash(rpcServer, contractId);
+  if (hash === null) throw new Error(`${contractId} has no instance on this network`);
+  return hash;
 }
+
+/**
+ * Record what a contract is now running, straight away.
+ *
+ * Written after each contract rather than once at the end: the record used to
+ * be updated only when the whole loop had finished, so an upgrade of five
+ * contracts that failed on the fourth left three live contracts running code
+ * the file knew nothing about.
+ */
+function recordUpgrade(d: Deployment, key: ContractKey, hash: string, commit: string): void {
+  d.wasmHashes[key] = hash;
+  d.wasmCommits = { ...d.wasmCommits, [key]: commit };
+  d.updatedAt = new Date().toISOString();
+  writeDeployment(d);
+}
+
+/** Contracts this run has changed, or whose record it has corrected. */
+const changed: ContractKey[] = [];
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -101,20 +102,39 @@ async function main(): Promise<void> {
     }
     if (!targets.includes(key)) targets.push(key);
   }
-  if (targets.length === 0) targets.push(...(Object.keys(ARTIFACTS) as ContractKey[]));
+  if (targets.length === 0) targets.push(...CONTRACTS.map((c) => c.key));
 
   console.log('Building contracts first, so the hash below is of the code in this tree...');
   buildContracts();
+  const commit = sourceCommit();
+  if (commit.endsWith('-dirty')) {
+    console.warn(
+      'contracts/ has uncommitted changes: the commit recorded for this upgrade will not ' +
+        'reproduce its wasm. Commit first if the record is meant to be verifiable.',
+    );
+  }
 
   const rpcServer = server();
-  const changed: ContractKey[] = [];
-
+  const asAdmin = adminInvoker(rpcServer, {
+    adminPublic: env.adminPublic,
+    quorum: adminQuorum(env),
+  });
   for (const key of targets) {
+    const contract = CONTRACTS.find((c) => c.key === key);
+    if (!contract) throw new Error(`unknown contract ${key}`);
     const contractId = d.contracts[key];
-    const local = wasmHash(ARTIFACTS[key]);
-    const live = await onChainHash(rpcServer, contractId);
+    const local = wasmHash(contract.wasm);
+    const live = await liveHash(rpcServer, contractId);
     if (local === live) {
       console.log(`\n${key}  already running this code (${live.slice(0, 12)}…), skipping`);
+      // The ledger is ahead of the file: an earlier run upgraded this contract
+      // and stopped before it could say so. Nothing to send, but the record
+      // is wrong until it is brought back in line.
+      if (d.wasmHashes[key] !== live) {
+        console.log(`  the record still had ${d.wasmHashes[key].slice(0, 12)}…, corrected`);
+        recordUpgrade(d, key, live, commit);
+        changed.push(key);
+      }
       continue;
     }
 
@@ -129,7 +149,7 @@ async function main(): Promise<void> {
       'contract',
       'upload',
       '--wasm',
-      join(WASM_DIR, ARTIFACTS[key]),
+      join(WASM_DIR, contract.wasm),
       '--source-account',
       env.deployerSecret,
     ]);
@@ -137,22 +157,16 @@ async function main(): Promise<void> {
       throw new Error(`the network stored ${uploaded}, the local artifact hashes to ${local}`);
     }
 
-    const sent = await invoke(rpcServer, {
-      contractId,
-      method: 'upgrade',
-      args: [nativeToScVal(Buffer.from(local, 'hex'))],
-      source: env.adminPublic,
-      signers: adminQuorum(env),
-    });
+    const sent = await asAdmin(contractId, 'upgrade', [nativeToScVal(Buffer.from(local, 'hex'))]);
     console.log(
       `  upgraded, ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}: ${txLink(sent.hash)} (${xlm(sent.feeCharged)} XLM)`,
     );
 
-    const after = await onChainHash(rpcServer, contractId);
+    const after = await liveHash(rpcServer, contractId);
     if (after !== local) {
       throw new Error(`${key} still reports ${after} after the upgrade`);
     }
-    d.wasmHashes[key] = local;
+    recordUpgrade(d, key, local, commit);
     changed.push(key);
   }
 
@@ -161,9 +175,10 @@ async function main(): Promise<void> {
     return;
   }
 
-  writeDeployment(d);
   console.log(`\nUpgraded ${changed.length}: ${changed.join(', ')}`);
-  console.log('deployments/testnet.json now records the new hashes.');
+  console.log(
+    `deployments/${d.network}.json records the new hashes and the commit they came from.`,
+  );
   if (changed.includes('shareToken') || changed.includes('rewards')) {
     // An upgrade replaces code and leaves storage alone, so a token upgraded
     // into having a rewards hook has one that points nowhere, and the
@@ -174,6 +189,12 @@ async function main(): Promise<void> {
 }
 
 main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
+  console.error(errorMessage(e));
+  if (changed.length > 0) {
+    console.error(
+      `\nAlready upgraded and recorded: ${changed.join(', ')}. Run \`npm run upgrade\` again ` +
+        'once the cause is fixed: it skips whatever is already running the built code.',
+    );
+  }
   process.exit(1);
 });
