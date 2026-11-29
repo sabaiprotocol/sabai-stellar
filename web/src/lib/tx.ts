@@ -1,8 +1,9 @@
-﻿import {
+import {
   BASE_FEE,
   Contract,
   rpc,
   SorobanDataBuilder,
+  type Transaction,
   TransactionBuilder,
   type xdr,
 } from '@stellar/stellar-sdk';
@@ -45,6 +46,38 @@ const POLL_INTERVAL_MS = 2000;
  */
 const POLL_ATTEMPTS = Math.ceil(((VALID_FOR_SECONDS + 30) * 1000) / POLL_INTERVAL_MS);
 
+/** The simulated resource fee is multiplied by 13/10 before signing. */
+const RESOURCE_FEE_PAD = { numerator: 13n, denominator: 10n };
+
+export function padResourceFee(resourceFee: bigint): bigint {
+  return (resourceFee * RESOURCE_FEE_PAD.numerator) / RESOURCE_FEE_PAD.denominator;
+}
+
+/**
+ * Apply a successful simulation to `built` and pad its resource fee.
+ *
+ * The transaction that comes back costs exactly the inclusion fee `built` was
+ * given plus the padded resource fee. `TransactionBuilder` adds the resource
+ * fee from the Soroban data on its own when it builds, and reads the `fee`
+ * option of `cloneFrom` as the per-operation inclusion fee - so the resource
+ * fee is taken back out of the assembled total here, or it is charged twice.
+ */
+export function assemblePadded(
+  built: Transaction,
+  sim: rpc.Api.SimulateTransactionSuccessResponse,
+): Transaction {
+  const assembled = rpc.assembleTransaction(built, sim).build();
+  const sorobanData = assembled.toEnvelope().v1().tx().ext().sorobanData();
+  const resourceFee = BigInt(sorobanData.resourceFee().toString());
+  const inclusionFee = BigInt(assembled.fee) - resourceFee;
+  return TransactionBuilder.cloneFrom(assembled, {
+    fee: inclusionFee.toString(),
+    sorobanData: new SorobanDataBuilder(sorobanData)
+      .setResourceFee(padResourceFee(resourceFee))
+      .build(),
+  }).build();
+}
+
 /**
  * Single write path for every contract call the dApp signs with Freighter:
  * build -> simulate -> assemble -> PAD THE RESOURCE FEE -> sign -> send -> poll.
@@ -52,8 +85,8 @@ const POLL_ATTEMPTS = Math.ceil(((VALID_FOR_SECONDS + 30) * 1000) / POLL_INTERVA
  * The padding matters: the simulated refundable fee can come in slightly
  * under what execution actually needs (state moves between simulate and
  * apply), and the transaction then fails on-chain with
- * INSUFFICIENT_REFUNDABLE_FEE. The unused padding is refunded, so +30%
- * costs nothing in practice. The generated bindings do not pad - which is
+ * INSUFFICIENT_REFUNDABLE_FEE. The unused part of the refundable fee is
+ * returned, so +30% costs little in practice. The generated bindings do not pad - which is
  * why writes go through here and the bindings serve typed views only.
  */
 export async function invokeContract(opts: InvokeArgs): Promise<string> {
@@ -82,15 +115,7 @@ export async function invokeContract(opts: InvokeArgs): Promise<string> {
       'Some contract data has expired and needs restoring before this call can go through.',
     );
   }
-  const assembled = rpc.assembleTransaction(built, sim).build();
-
-  const sorobanData = assembled.toEnvelope().v1().tx().ext().sorobanData();
-  const resourceFee = BigInt(sorobanData.resourceFee().toString());
-  const paddedResourceFee = (resourceFee * 13n) / 10n;
-  const padded = TransactionBuilder.cloneFrom(assembled, {
-    fee: (BigInt(assembled.fee) + (paddedResourceFee - resourceFee)).toString(),
-    sorobanData: new SorobanDataBuilder(sorobanData).setResourceFee(paddedResourceFee).build(),
-  }).build();
+  const padded = assemblePadded(built, sim);
 
   opts.onPhase?.('signing');
   const signed = await signTransaction(padded.toXDR(), {
