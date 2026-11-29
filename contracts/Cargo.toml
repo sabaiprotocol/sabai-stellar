@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "access",
+  "interfaces",
   "compliance-registry",
   "share-token",
   "asset-sale",
@@ -18,6 +19,7 @@ repository = "https://github.com/sabaiprotocol/sabai-stellar"
 [workspace.dependencies]
 soroban-sdk = "27.0.2"
 sabai-access = { path = "access" }
+sabai-interfaces = { path = "interfaces" }
 
 [profile.release]
 opt-level = "z"

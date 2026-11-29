@@ -15,6 +15,7 @@ doctest = false
 [dependencies]
 soroban-sdk = { workspace = true }
 sabai-access = { workspace = true }
+sabai-interfaces = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }

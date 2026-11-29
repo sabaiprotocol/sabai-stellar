@@ -13,6 +13,7 @@ mod events;
 pub use errors::Error;
 
 use sabai_access as access;
+use sabai_interfaces::RegistryClient;
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, token, vec, Address, BytesN, Env,
     IntoVal, Symbol,
@@ -93,12 +94,7 @@ fn settle_rewards(env: &Env, holder: &Address) {
 
 fn require_whitelisted(env: &Env, addr: &Address) {
     let registry: Address = get(env, &DataKey::Registry);
-    let ok: bool = env.invoke_contract(
-        &registry,
-        &Symbol::new(env, "allowed"),
-        vec![env, addr.into_val(env)],
-    );
-    if !ok {
+    if !RegistryClient::new(env, &registry).allowed(addr) {
         panic_with_error!(env, Error::NotWhitelisted);
     }
 }

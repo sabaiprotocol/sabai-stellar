@@ -42,6 +42,7 @@ mod events;
 pub use errors::Error;
 
 use sabai_access as access;
+use sabai_interfaces::Registry;
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, Address, BytesN, Env, Vec,
 };
@@ -278,16 +279,6 @@ impl ComplianceRegistry {
 
     // Views
 
-    /// May this address hold shares? The question every token transfer asks,
-    /// and the single point the halt and the freeze list act through.
-    pub fn allowed(env: Env, addr: Address) -> bool {
-        if read_paused(&env) || read_flag(&env, &DataKey::Frozen(addr.clone())) {
-            return false;
-        }
-        read_flag(&env, &DataKey::Investor(addr.clone()))
-            || read_flag(&env, &DataKey::Participant(addr))
-    }
-
     /// Admitted as an investor (as opposed to protocol infrastructure).
     /// Raw verification status: unlike `allowed` this ignores the halt and the
     /// freeze list, so a UI can tell "never verified" from "verified, blocked".
@@ -297,11 +288,6 @@ impl ComplianceRegistry {
 
     pub fn participant(env: Env, addr: Address) -> bool {
         read_flag(&env, &DataKey::Participant(addr))
-    }
-
-    /// Verified but suspended.
-    pub fn frozen(env: Env, addr: Address) -> bool {
-        read_flag(&env, &DataKey::Frozen(addr))
     }
 
     /// Is the whole deployment halted?
@@ -325,6 +311,27 @@ impl ComplianceRegistry {
     /// The successor named by `transfer_admin` and still to accept.
     pub fn pending_admin(env: Env) -> Option<Address> {
         access::pending_admin(&env)
+    }
+}
+
+/// The two questions the other contracts ask. Implemented against the shared
+/// trait, so a signature that drifts from what the callers expect fails to
+/// compile here instead of failing a transaction later.
+#[contractimpl]
+impl Registry for ComplianceRegistry {
+    /// May this address hold shares? The question every token transfer asks,
+    /// and the single point the halt and the freeze list act through.
+    fn allowed(env: Env, addr: Address) -> bool {
+        if read_paused(&env) || read_flag(&env, &DataKey::Frozen(addr.clone())) {
+            return false;
+        }
+        read_flag(&env, &DataKey::Investor(addr.clone()))
+            || read_flag(&env, &DataKey::Participant(addr))
+    }
+
+    /// Verified but suspended.
+    fn frozen(env: Env, addr: Address) -> bool {
+        read_flag(&env, &DataKey::Frozen(addr))
     }
 }
 

@@ -1,0 +1,16 @@
+[package]
+name = "sabai-interfaces"
+description = "Sabai PoC — the typed interfaces the contracts call each other through"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# No cdylib: this is linked into the contracts, not deployed on its own.
+crate-type = ["lib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }

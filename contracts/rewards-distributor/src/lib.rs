@@ -51,9 +51,9 @@ mod events;
 pub use errors::Error;
 
 use sabai_access as access;
+use sabai_interfaces::RegistryClient;
 use soroban_sdk::{
-    contract, contractimpl, contracttype, panic_with_error, token, vec, Address, BytesN, Env,
-    IntoVal, Symbol,
+    contract, contractimpl, contracttype, panic_with_error, token, Address, BytesN, Env,
 };
 
 /// Fixed-point scale for the accumulator (1e12 keeps i128 far from overflow
@@ -134,12 +134,7 @@ fn share_balance(env: &Env, user: &Address) -> i128 {
 /// Accrual continues throughout; the money waits in the pool.
 fn require_not_frozen(env: &Env, user: &Address) {
     let registry: Address = get(env, &DataKey::Registry);
-    let frozen: bool = env.invoke_contract(
-        &registry,
-        &Symbol::new(env, "frozen"),
-        vec![env, user.into_val(env)],
-    );
-    if frozen {
+    if RegistryClient::new(env, &registry).frozen(user) {
         panic_with_error!(env, Error::HolderFrozen);
     }
 }

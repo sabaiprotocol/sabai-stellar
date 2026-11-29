@@ -188,6 +188,7 @@ dependencies = [
  "compliance-registry",
  "rewards-distributor",
  "sabai-access",
+ "sabai-interfaces",
  "share-token",
  "soroban-sdk",
 ]
@@ -199,6 +200,7 @@ dependencies = [
  "compliance-registry",
  "rewards-distributor",
  "sabai-access",
+ "sabai-interfaces",
  "share-token",
  "soroban-sdk",
 ]
@@ -322,6 +324,7 @@ name = "compliance-registry"
 version = "0.1.0"
 dependencies = [
  "sabai-access",
+ "sabai-interfaces",
  "share-token",
  "soroban-sdk",
 ]
@@ -1239,6 +1242,7 @@ version = "0.1.0"
 dependencies = [
  "compliance-registry",
  "sabai-access",
+ "sabai-interfaces",
  "share-token",
  "soroban-sdk",
 ]
@@ -1270,6 +1274,13 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "sabai-access"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "sabai-interfaces"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
@@ -1432,6 +1443,7 @@ version = "0.1.0"
 dependencies = [
  "compliance-registry",
  "sabai-access",
+ "sabai-interfaces",
  "soroban-sdk",
 ]
 

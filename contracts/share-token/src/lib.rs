@@ -21,9 +21,10 @@
 #![no_std]
 
 use sabai_access as access;
+use sabai_interfaces::RegistryClient;
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    vec, Address, BytesN, Env, IntoVal, MuxedAddress, String, Symbol,
+    Address, BytesN, Env, MuxedAddress, String,
 };
 
 /// Codes are unique across every contract in this deployment (registry 1xx,
@@ -257,12 +258,7 @@ fn require_allowed(env: &Env, addr: &Address) {
         .instance()
         .get(&DataKey::Registry)
         .unwrap_or_else(|| panic_with_error!(env, Error::NotAllowed));
-    let allowed: bool = env.invoke_contract(
-        &registry,
-        &Symbol::new(env, "allowed"),
-        vec![env, addr.into_val(env)],
-    );
-    if !allowed {
+    if !RegistryClient::new(env, &registry).allowed(addr) {
         panic_with_error!(env, Error::NotAllowed);
     }
 }

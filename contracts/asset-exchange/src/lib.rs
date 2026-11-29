@@ -18,6 +18,7 @@ mod events;
 pub use errors::Error;
 
 use sabai_access as access;
+use sabai_interfaces::RegistryClient;
 use soroban_sdk::{
     contract, contractimpl, contracttype, panic_with_error, token, vec, Address, BytesN, Env,
     IntoVal, Symbol, Vec,
@@ -111,11 +112,7 @@ fn settle_rewards(env: &Env, holder: &Address) {
 /// can trade every asset the platform issues.
 fn allowed(env: &Env, addr: &Address) -> bool {
     let registry: Address = get(env, &DataKey::Registry);
-    env.invoke_contract(
-        &registry,
-        &Symbol::new(env, "allowed"),
-        vec![env, addr.into_val(env)],
-    )
+    RegistryClient::new(env, &registry).allowed(addr)
 }
 
 fn require_whitelisted(env: &Env, addr: &Address) {
