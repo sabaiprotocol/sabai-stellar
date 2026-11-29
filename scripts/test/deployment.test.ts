@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, type TestContext } from 'node:test';
 import {
   bindingsPackage,
+  CONTRACT_BUILDS,
   CONTRACTS,
   type ContractKey,
   completeDeployment,
@@ -90,6 +91,33 @@ describe('the contract table', () => {
   it('reports a missing artifact by its path in the repository', () => {
     const expected = CONTRACTS.map((c) => `contracts/target/wasm32v1-none/release/${c.wasm}`);
     for (const path of missingArtifacts()) assert.ok(expected.includes(path), path);
+  });
+});
+
+describe('the contract build', () => {
+  it('builds the same set as `npm run build:contracts`, demo registry last', (t: TestContext) => {
+    const manifest: unknown = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const scripts =
+      typeof manifest === 'object' && manifest !== null && 'scripts' in manifest
+        ? (manifest.scripts as Record<string, string>)
+        : {};
+    const script = scripts['build:contracts'];
+    if (script === undefined) {
+      t.skip('the root package.json defines no build:contracts script to compare against');
+      return;
+    }
+    const expected = `cd contracts && ${CONTRACT_BUILDS.map((args) => `stellar ${args.join(' ')}`).join(' && ')}`;
+    assert.equal(script, expected);
+    assert.deepEqual(CONTRACT_BUILDS.at(-1)?.slice(-4), [
+      '--package',
+      'compliance-registry',
+      '--features',
+      'demo',
+    ]);
+  });
+
+  it('never builds without the lockfile', () => {
+    for (const args of CONTRACT_BUILDS) assert.ok(args.includes('--locked'), args.join(' '));
   });
 });
 

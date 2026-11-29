@@ -4,13 +4,14 @@
  *   npm run deploy               # deploy, or continue an unfinished deployment
  *   npm run deploy -- --fresh    # abandon an unfinished one and start again
  *
- * Steps: build wasm -> deploy the compliance registry -> deploy share-token,
- * asset-sale, rewards-distributor and asset-exchange against it -> point every
- * contract's operator role at the hot key -> wire the share token's rewards
- * hook to the distributor -> record the legal terms -> admit the addresses that
- * hold shares as participants -> issue the shares into the treasury -> move a
- * tranche from there into the sale contract -> enable the sale -> seed the
- * buyback pool -> write deployments/testnet.json.
+ * Steps: build the testnet wasm set (what `npm run build:contracts` builds) ->
+ * deploy the compliance registry -> deploy share-token, asset-sale,
+ * rewards-distributor and asset-exchange against it -> point every contract's
+ * operator role at the hot key -> wire the share token's rewards hook to the
+ * distributor -> record the legal terms -> admit the addresses that hold shares
+ * as participants -> issue the shares into the treasury -> move a tranche from
+ * there into the sale contract -> enable the sale -> seed the buyback pool ->
+ * write deployments/testnet.json.
  *
  * Order matters twice. Nothing can hold shares before the registry admits it,
  * so the registry goes up first and the participants are set before the
@@ -236,7 +237,7 @@ export async function runDeploy(options: DeployOptions = {}): Promise<void> {
 
   const steps: [title: string, run: () => Promise<void>][] = [
     [
-      'Building contracts (wasm release)',
+      'Building contracts (the testnet set: npm run build:contracts)',
       async () => {
         buildContracts();
       },

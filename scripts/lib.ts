@@ -810,9 +810,25 @@ export function cliEnvironment(
   return env;
 }
 
-/** `stellar contract build` must run inside the Cargo workspace. */
+/**
+ * The testnet artifact set, built exactly as `npm run build:contracts` builds
+ * it: every contract, then the registry once more with the `demo` feature,
+ * which adds the self-service `register` that the public demo and `smoke-buy`
+ * use. The second build replaces the first registry artifact, and that demo
+ * registry is the one deployed to testnet and the one `verify-wasm` compares.
+ *
+ * `--locked` so a build fails rather than resolve dependencies other than the
+ * ones in contracts/Cargo.lock. The commands run inside the Cargo workspace.
+ */
+export const CONTRACT_BUILDS: readonly (readonly string[])[] = [
+  ['contract', 'build', '--locked'],
+  ['contract', 'build', '--locked', '--package', 'compliance-registry', '--features', 'demo'],
+];
+
 export function buildContracts(): void {
-  stellar(['contract', 'build'], { quiet: true, cwd: CONTRACTS_DIR });
+  for (const args of CONTRACT_BUILDS) {
+    stellar([...args], { quiet: true, cwd: CONTRACTS_DIR });
+  }
 }
 
 /** Where the build puts a contract's artifact. */
