@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in the contracts, the scripts or the dApp does not do what it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        A security problem - anything that could move funds or shares, bypass
+        the compliance registry or take over a role - is NOT reported here.
+        See SECURITY.md and write to security@sabaiprotocol.com instead.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - contracts
+        - scripts
+        - web dApp
+        - CI / tooling
+        - documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: >-
+        Commands, inputs, and for anything on testnet the transaction hash or
+        explorer link. Never paste a secret key, a .env or a seed phrase.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse HEAD`, or the deployment's network and date.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, `node --version`, `stellar --version`, `rustc --version` - whichever apply.

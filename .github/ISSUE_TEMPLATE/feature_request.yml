@@ -1,0 +1,24 @@
+name: Proposal
+description: A change to how the contracts, the scripts or the dApp work.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is hard, missing or wrong today, and for whom.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The change you propose
+      description: >-
+        For a contract change, say what it does to storage, to the roles
+        (admin, operator, KYC provider) and to the existing deployment.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

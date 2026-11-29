@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/sabaiprotocol/sabai-stellar/blob/main/SECURITY.md
+    about: Security problems go to security@sabaiprotocol.com, not to a public issue.
