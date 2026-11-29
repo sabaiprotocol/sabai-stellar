@@ -160,7 +160,7 @@ handover is what is actually enforced today.
 ```bash
 cd scripts
 npm run setup-multisig    # builds the account: 3 signers, med 2, master 0
-npm run deploy            # 12 of the 15 steps are 2-of-3 transactions
+npm run deploy            # every admin call in it is a 2-of-3 transaction
 npm run governance-drill  # every claim above, against the live deployment
 ```
 

@@ -442,8 +442,8 @@ npm run governance-drill   # prove one signature is not enough and the hot key i
 
 `setup-multisig` writes any keys it had to generate back into `.env` and prints
 only the `G…` addresses — a secret on stdout ends up in terminal scrollback and
-in any screen recording. Twelve of the deploy's fifteen steps are transactions
-carrying two signatures.
+in any screen recording. Every admin call the deploy makes is a transaction
+carrying two of the three signatures.
 
 The treasury needs its own secret, not just its address: the issuance is minted
 to it and moving a tranche into the sale contract is signed by that key rather
@@ -506,7 +506,7 @@ deployments/           testnet.json: addresses, wasm hashes, roles, configuratio
 docs/                  architecture, fee measurement, KYC, governance, legal structure, hosting
   legal/                 the reference legal pack; 03-06 are what the ledger anchors
   screenshots/           the six screens the README shows, plus the animated clip
-.github/workflows/     CI: fmt, clippy, tests, wasm build, biome, tsc, bindings, next build
+.github/workflows/     CI, advisories, daily check that deployed code equals published code
 ```
 
 | Script | Where | What |
@@ -515,7 +515,7 @@ docs/                  architecture, fee measurement, KYC, governance, legal str
 | `npm run deploy` | `scripts/` | Build, deploy all five contracts, issue the shares, seed the demo state |
 | `npm run redeploy` | `scripts/` | Restore everything after a testnet reset: re-fund, rebuild the multisig, deploy |
 | `npm run upgrade` | `scripts/` | Replace the code of live contracts in place, 2-of-3, keeping their addresses and state |
-| `npm run admin -- <cmd>` | `scripts/` | The admin calls, signed by a quorum: `resume`, `set-price`, `withdraw-buyback`, `transfer-admin`, `set-terms` |
+| `npm run admin -- <cmd>` | `scripts/` | The admin calls, signed by a quorum: `resume`, `set-price`, `withdraw-buyback`, `set-operator`, `transfer-admin`, `cancel-transfer`, `set-rewards-hook`, `set-terms` |
 | `npm run bindings` | `scripts/` | Regenerate typed clients from the built wasm |
 | `npm run smoke-buy` | `scripts/` | Full lifecycle from a fresh funded wallet, prints real fees |
 | `npm run seed-demo` | `scripts/` | Distribute shares to a spread of real holders, open a book, fund the buyback, pay a rent round |
@@ -545,10 +545,12 @@ output and any screen recording of a deploy. `setup-multisig` generates missing
 keys straight into `.env` and prints only the `G…` addresses, for the same
 reason.
 
-Seeds are still passed to the Stellar CLI as arguments on the deploy path, so
-they are visible to anything that can read the process table. Acceptable for
-testnet keys on a workstation; a mainnet deployment signs from hardware. CI
-holds no secrets and touches no network — see
+No seed is put on a command line: the scripts sign with the SDK, and where the
+Stellar CLI has to sign (uploading and deploying wasm) the key reaches it
+through the child process environment. Each script loads only the keys it
+needs. That is still keys in a file on a workstation, which is acceptable for
+testnet; a mainnet deployment signs from hardware. CI holds no secrets and
+sends no transaction — see
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## Team and authorship
