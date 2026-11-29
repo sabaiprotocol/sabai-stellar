@@ -223,6 +223,14 @@ describe('decodeRawActivity', () => {
     expect(raw.data).toEqual(['7', '4', '480', '470']);
   });
 
+  it('prints a hash as hex rather than as characters', () => {
+    const hash = new Uint8Array(32).fill(0xab);
+    const raw = decodeRawActivity(
+      event(SALE, [sym('upgraded'), xdr.ScVal.scvBytes(Buffer.from(hash))], xdr.ScVal.scvVoid()),
+    );
+    expect(raw.actors).toEqual(['ab'.repeat(32)]);
+  });
+
   it('prints an event without data as an empty list', () => {
     const raw = decodeRawActivity(event(SALE, [sym('ping')], xdr.ScVal.scvVoid()));
     expect(raw.data).toEqual([]);

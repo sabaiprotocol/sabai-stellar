@@ -209,16 +209,27 @@ export function decodeContractEvent(event: rpc.Api.EventResponse): ContractEvent
 export interface RawActivity extends EventMeta {
   /** Event name, e.g. 'buy', 'order_swap'. */
   name: string;
-  /** The remaining topics, printed. Addresses for every event in this deployment. */
+  /** The remaining topics, printed: addresses, or a hash in hex. */
   actors: string[];
   /** Data fields as strings, ready to print. */
   data: string[];
 }
 
+/**
+ * A value as text. Bytes - a wasm hash in `upgraded`, a document hash in
+ * `terms_set` - are printed as hex: `String` would decode them as characters.
+ */
+function printed(value: unknown): string {
+  if (value instanceof Uint8Array) {
+    return Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  return String(value);
+}
+
 export function decodeRawActivity(event: rpc.Api.EventResponse): RawActivity {
   const { topics, data, ...rest } = open(event);
   const values = Array.isArray(data) ? data : data === null || data === undefined ? [] : [data];
-  return { ...rest, actors: topics.map(String), data: values.map(String) };
+  return { ...rest, actors: topics.map(printed), data: values.map(printed) };
 }
 
 /** Run a decoder over a page of events, counting what it refuses. */

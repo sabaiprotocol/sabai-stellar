@@ -23,7 +23,12 @@ interface Props {
 /** Sell shares back to the contract's buyback pool, at its discount to the price. */
 export function SellModal({ owned, onClose }: Props) {
   const { address } = useWallet();
-  const { state: sell, busy, label: txLabel, run } = useTxAction<number>();
+  const {
+    state: sell,
+    busy,
+    label: txLabel,
+    run,
+  } = useTxAction<{ shares: number; payout: bigint }>();
   const [dialled, setDialled] = useState(1);
 
   const max = Number(owned);
@@ -44,7 +49,7 @@ export function SellModal({ owned, onClose }: Props) {
       // The quote on the button, sent as the floor the contract enforces:
       // a price cut before this lands aborts instead of paying less.
       saleCall('sell', { seller: address, amount: BigInt(amount), min_payout: payoutStroops }),
-      amount,
+      { shares: amount, payout: payoutStroops },
     );
   }, [address, payoutStroops, amount, run]);
 
@@ -121,7 +126,8 @@ export function SellModal({ owned, onClose }: Props) {
         state={sell}
         success={(sold) => (
           <>
-            You sold <b>{plural(sold, 'share')}</b> back for XLM.
+            You sold <b>{plural(sold.shares, 'share')}</b> back for{' '}
+            <b>{formatXlm(sold.payout)} XLM</b>.
           </>
         )}
       />
