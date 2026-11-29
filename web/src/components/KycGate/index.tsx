@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { TxLink } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { LoadError, Notice } from '@/components/UI/Notice';
 import { BLOCKED_MESSAGE, type useKycGate } from '@/hooks/useKycGate';
@@ -43,7 +44,17 @@ export function KycGate({ kyc, busy, note, children }: Props) {
           {kyc.registerLabel ?? 'Pass demo KYC (free)'}
         </Button>
         <p className={styles.note}>{note}</p>
-        {kyc.error && <Notice tone='error'>{kyc.error}</Notice>}
+        {kyc.error && (
+          <Notice tone='error'>
+            {kyc.error}
+            {kyc.errorHash && (
+              <>
+                {' '}
+                <TxLink hash={kyc.errorHash} />
+              </>
+            )}
+          </Notice>
+        )}
       </>
     );
   }

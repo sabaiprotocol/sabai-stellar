@@ -1,6 +1,7 @@
 import {
   BASE_FEE,
   Contract,
+  FeeBumpTransaction,
   rpc,
   SorobanDataBuilder,
   type Transaction,
@@ -10,6 +11,7 @@ import {
 import type { ContractCall } from './calls';
 import { signTransaction } from './freighter';
 import { NETWORK_PASSPHRASE, rpcServer } from './stellar';
+import { OutcomeUnknown, SigningError } from './txErrors';
 
 /**
  * A contract call has three waits, and they are not the same wait.
@@ -37,13 +39,24 @@ export interface InvokeOptions {
 
 /** How long the built transaction stays valid, in seconds. */
 const VALID_FOR_SECONDS = 120;
-const POLL_INTERVAL_MS = 2000;
-/**
- * Poll past the validity window rather than up to it. Giving up first would
- * report a transaction as failed while the network could still include it, and
- * the user would be told their purchase did not happen when it might.
- */
-const POLL_ATTEMPTS = Math.ceil(((VALID_FOR_SECONDS + 30) * 1000) / POLL_INTERVAL_MS);
+
+/** How the outcome of a sent transaction is waited for. */
+export interface PollPolicy {
+  /** getTransaction calls before the outcome counts as unknown. */
+  attempts: number;
+  /** Calls in a row that may fail in transit before the outcome counts as unknown. */
+  maxErrors: number;
+  intervalMs: number;
+}
+
+export const POLL_POLICY: PollPolicy = {
+  // Past the validity window rather than up to it, so a transaction still
+  // able to land is not given up on. The window normally ends the wait sooner:
+  // see `readStatus`.
+  attempts: Math.ceil(((VALID_FOR_SECONDS + 30) * 1000) / 2000) + 1,
+  maxErrors: 5,
+  intervalMs: 2000,
+};
 
 /** The simulated resource fee is multiplied by 13/10 before signing. */
 const RESOURCE_FEE_PAD = { numerator: 13n, denominator: 10n };
@@ -78,7 +91,7 @@ export function assemblePadded(
 }
 
 /** Result codes a node can refuse a submission with, in words. */
-const REFUSED: Record<string, string> = {
+export const REFUSED: Readonly<Record<string, string>> = {
   txBadSeq:
     'Another transaction from this wallet landed first, so this one was out of sequence. Try again.',
   txInsufficientFee:
@@ -105,7 +118,7 @@ export function refusalMessage(errorResult: xdr.TransactionResult | undefined): 
 }
 
 /** How an invocation can fail once included, in words. */
-const HOST_FAILURE: Record<string, string> = {
+export const HOST_FAILURE: Readonly<Record<string, string>> = {
   invokeHostFunctionTrapped:
     'The contract rejected the call when it ran on-chain. Its state probably changed after the preview - reopen the form and try again.',
   invokeHostFunctionResourceLimitExceeded:
@@ -174,6 +187,150 @@ export function failureMessage(
   return HOST_FAILURE[reason] ?? `Transaction failed on-chain (${reason}).`;
 }
 
+/** Freighter's code for a request the user turned down (its `FreighterApiDeclinedError`). */
+const FREIGHTER_DECLINED = -4;
+
+/** The error for a signing step that returned no signed transaction. */
+export function signingError(error: { code: number; message: string } | undefined): SigningError {
+  if (!error) return new SigningError('Freighter returned no signed transaction.', false);
+  return new SigningError(error.message, error.code === FREIGHTER_DECLINED);
+}
+
+/** Why a node did not queue a submission, or null when it did. */
+export function refusalOf(
+  sent: Pick<rpc.Api.SendTransactionResponse, 'status' | 'errorResult'>,
+): string | null {
+  // Four possible statuses, and only PENDING and DUPLICATE mean the node took
+  // it. TRY_AGAIN_LATER in particular is not a queued transaction: polling for
+  // its hash would spin for two minutes and then report a failure that never
+  // happened.
+  switch (sent.status) {
+    case 'ERROR':
+      return refusalMessage(sent.errorResult);
+    case 'TRY_AGAIN_LATER':
+      return 'The network is busy and did not queue this transaction. Try again.';
+    default:
+      return null;
+  }
+}
+
+/** Latest ledger close time, in seconds, at which `tx` can still be included. */
+export function validUntilOf(tx: Transaction | FeeBumpTransaction): number {
+  const inner = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
+  const max = Number(inner.timeBounds?.maxTime ?? 0);
+  // 0 is "no upper bound".
+  return max > 0 ? max : Number.POSITIVE_INFINITY;
+}
+
+/** The parts of a getTransaction answer the wait reads. */
+export type TxLookup =
+  | Pick<rpc.Api.GetSuccessfulTransactionResponse, 'status'>
+  | Pick<rpc.Api.GetFailedTransactionResponse, 'status' | 'resultXdr' | 'diagnosticEventsXdr'>
+  | Pick<rpc.Api.GetMissingTransactionResponse, 'status' | 'latestLedgerCloseTime'>;
+
+/** What one getTransaction answer settles. */
+export type TxStatus =
+  | { kind: 'succeeded' }
+  | { kind: 'failed'; message: string }
+  /** It cannot be included any more, and was not. */
+  | { kind: 'expired' }
+  | { kind: 'pending' };
+
+export const EXPIRED_MESSAGE =
+  'The transaction expired before the network included it, so nothing was charged. Try again.';
+
+/**
+ * One getTransaction answer, read against the transaction's validity window.
+ *
+ * NOT_FOUND alone proves nothing. It becomes final once RPC has seen a ledger
+ * close after the window: no later ledger can include the transaction, and
+ * none up to that one did.
+ */
+export function readStatus(lookup: TxLookup, validUntil: number): TxStatus {
+  switch (lookup.status) {
+    case rpc.Api.GetTransactionStatus.SUCCESS:
+      return { kind: 'succeeded' };
+    case rpc.Api.GetTransactionStatus.FAILED:
+      return { kind: 'failed', message: failureMessage(lookup) };
+    default:
+      return lookup.latestLedgerCloseTime > validUntil ? { kind: 'expired' } : { kind: 'pending' };
+  }
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Follow a sent transaction until its outcome is established. Resolves with
+ * the hash once it is included and succeeded; throws the reason when it
+ * failed on-chain or expired unincluded, and `OutcomeUnknown` when neither
+ * could be established - RPC kept failing, or never saw the window close.
+ */
+export async function awaitOutcome(
+  hash: string,
+  validUntil: number,
+  lookUp: (hash: string) => Promise<TxLookup>,
+  policy: PollPolicy = POLL_POLICY,
+  sleep: (ms: number) => Promise<void> = pause,
+): Promise<string> {
+  let errorsInARow = 0;
+  for (let attempt = 0; attempt < policy.attempts; attempt++) {
+    if (attempt > 0) await sleep(policy.intervalMs);
+    let lookup: TxLookup;
+    try {
+      lookup = await lookUp(hash);
+    } catch {
+      // A dropped request or a 502 says nothing about the transaction.
+      errorsInARow++;
+      if (errorsInARow >= policy.maxErrors) break;
+      continue;
+    }
+    errorsInARow = 0;
+    const status = readStatus(lookup, validUntil);
+    if (status.kind === 'succeeded') return hash;
+    if (status.kind === 'failed') throw new Error(status.message);
+    if (status.kind === 'expired') throw new Error(EXPIRED_MESSAGE);
+  }
+  throw new OutcomeUnknown(hash, validUntil);
+}
+
+/** The two RPC calls a submission makes, as far as it reads their answers. */
+export interface TxNetwork {
+  sendTransaction(
+    tx: Transaction | FeeBumpTransaction,
+  ): Promise<Pick<rpc.Api.SendTransactionResponse, 'status' | 'errorResult'>>;
+  getTransaction(hash: string): Promise<TxLookup>;
+}
+
+/**
+ * Send a signed transaction and wait for its outcome.
+ *
+ * A refusal at submission is final: the node did not take the transaction, so
+ * it cannot land. A request that fails in transit is not - it may have reached
+ * the node first - so the hash, known before sending, is followed either way.
+ */
+export async function submit(
+  tx: Transaction | FeeBumpTransaction,
+  server: TxNetwork,
+  policy: PollPolicy = POLL_POLICY,
+  sleep: (ms: number) => Promise<void> = pause,
+): Promise<string> {
+  const hash = tx.hash().toString('hex');
+  let refused: string | null = null;
+  try {
+    refused = refusalOf(await server.sendTransaction(tx));
+  } catch {
+    // Unknown whether the node has it: the wait below finds out.
+  }
+  if (refused) throw new Error(refused);
+  return awaitOutcome(hash, validUntilOf(tx), (h) => server.getTransaction(h), policy, sleep);
+}
+
+/** Wait again for a transaction whose outcome was left unknown. */
+export function confirmTransaction(hash: string, validUntil: number): Promise<string> {
+  const server = rpcServer();
+  return awaitOutcome(hash, validUntil, (h) => server.getTransaction(h));
+}
+
 /**
  * Single write path for every contract call the dApp signs with Freighter:
  * build -> simulate -> assemble -> PAD THE RESOURCE FEE -> sign -> send -> poll.
@@ -215,47 +372,17 @@ export async function invokeContract(call: ContractCall, opts: InvokeOptions): P
   const padded = assemblePadded(built, sim);
 
   opts.onPhase?.('signing');
-  const signed = await signTransaction(padded.toXDR(), {
-    networkPassphrase: NETWORK_PASSPHRASE,
-    address: opts.publicKey,
-  });
-  if (signed.error || !signed.signedTxXdr) {
-    throw new Error(signed.error?.message ?? 'Signature request was declined');
+  let signed: Awaited<ReturnType<typeof signTransaction>>;
+  try {
+    signed = await signTransaction(padded.toXDR(), {
+      networkPassphrase: NETWORK_PASSPHRASE,
+      address: opts.publicKey,
+    });
+  } catch (e) {
+    throw new SigningError(e instanceof Error ? e.message : 'Freighter did not respond', false);
   }
+  if (signed.error || !signed.signedTxXdr) throw signingError(signed.error);
 
   opts.onPhase?.('settling');
-  const envelope = TransactionBuilder.fromXDR(signed.signedTxXdr, NETWORK_PASSPHRASE);
-  const sent = await server.sendTransaction(envelope);
-  // Four possible statuses, and only PENDING and DUPLICATE mean the node took
-  // it. TRY_AGAIN_LATER in particular is not a queued transaction: polling for
-  // its hash would spin for two minutes and then report a failure that never
-  // happened.
-  if (sent.status === 'ERROR') {
-    throw new Error(refusalMessage(sent.errorResult));
-  }
-  if (sent.status === 'TRY_AGAIN_LATER') {
-    throw new Error('The network is busy and did not queue this transaction. Try again.');
-  }
-
-  let confirmed = await server.getTransaction(sent.hash);
-  for (
-    let i = 0;
-    i < POLL_ATTEMPTS && confirmed.status === rpc.Api.GetTransactionStatus.NOT_FOUND;
-    i++
-  ) {
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-    confirmed = await server.getTransaction(sent.hash);
-  }
-  // NOT_FOUND here means the validity window closed without inclusion, which
-  // is a different thing from the contract rejecting the call, and the user
-  // deserves to be told which one happened.
-  if (confirmed.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
-    throw new Error(
-      `The network did not include this transaction in time. Nothing was charged; check ${sent.hash} before retrying.`,
-    );
-  }
-  if (confirmed.status === rpc.Api.GetTransactionStatus.FAILED) {
-    throw new Error(failureMessage(confirmed));
-  }
-  return sent.hash;
+  return submit(TransactionBuilder.fromXDR(signed.signedTxXdr, NETWORK_PASSPHRASE), server);
 }

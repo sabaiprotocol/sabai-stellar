@@ -2,7 +2,7 @@
 
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { formatAmount, shortAddress } from '@/lib/format';
+import { formatBalance, shortAddress } from '@/lib/format';
 import styles from './HeaderWallet.module.scss';
 
 export function HeaderWallet() {
@@ -41,7 +41,7 @@ export function HeaderWallet() {
                 : '…'
               : xlmBalance === null
                 ? '0'
-                : formatAmount(Number(xlmBalance).toFixed(2))}
+                : formatBalance(xlmBalance)}
             <i>XLM</i>
           </span>
           {shareBalance !== null && shareBalance > 0n && (

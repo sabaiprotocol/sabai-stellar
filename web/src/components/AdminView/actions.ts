@@ -68,9 +68,10 @@ export const PANELS: AdminPanel[] = [
     hint: 'compliance-registry contract',
     actions: [
       {
-        title: 'Halt every movement of shares',
+        title: 'Halt the asset',
         text: [
-          'One transaction against the registry stops minting, transfers, purchases, buybacks, listings and fills across all five contracts — every write asks this contract whether an address may hold shares, so nothing else needs a pause of its own. Rent already earned stays claimable: halting the asset is not the same as withholding a holder’s money. Suspending one investor is the KYC provider’s `freeze`, not this.',
+          'One transaction against the registry stops every movement of shares the registry is asked about: transfers, purchases, buybacks, listings, fills and cancellations. The share token, the sale and the exchange all ask this contract whether an address may hold shares, so none of them needs a pause of its own.',
+          'It does not stop the admin’s forced return of shares to the treasury (`revoke_shares`), deposits of income, or claims: rent already earned stays claimable, because halting the asset is not the same as withholding a holder’s money. Suspending one investor is the KYC provider’s `freeze`, not this.',
           `Lifting it needs ${quorum} of ${signers} admin signatures, which is why there is no Resume button here.`,
         ],
         signer: 'operator',
@@ -115,7 +116,9 @@ export const PANELS: AdminPanel[] = [
       },
       {
         title: 'Secondary market',
-        text: ['Pause new orders and fills. Sellers can always cancel and reclaim their escrow.'],
+        text: [
+          'Pause new orders and fills. Sellers can still cancel and take their escrow back while the market is paused — but not while the asset is halted, or while the seller is suspended or no longer cleared, because the refund is a share transfer the registry has to clear.',
+        ],
         signer: 'operator',
         buttons: [
           {
@@ -136,7 +139,7 @@ export const PANELS: AdminPanel[] = [
       {
         title: 'Force-cancel an order',
         text: [
-          'Moderation tool (`close_order_by`): the escrowed shares always go back to the seller, never to whoever cancelled it. That is what makes it safe to leave with a hot key.',
+          'Moderation tool (`close_order_by`): the escrowed shares can only go back to the seller, never to whoever cancelled it. That is what makes it safe to leave with a hot key.',
         ],
         signer: 'operator',
         field: { label: 'Order id to force-cancel', placeholder: 'order id', inputMode: 'numeric' },
@@ -201,6 +204,58 @@ export const PANELS: AdminPanel[] = [
         ],
       },
     ],
+  },
+];
+
+/** A power of the multisig admin, and how it is exercised instead. */
+export interface AdminOnly {
+  title: string;
+  text: string;
+  /** A command to run from the repository root, or the entrypoint to call. */
+  how: string;
+}
+
+/**
+ * Everything the multisig admin holds and the console therefore cannot run.
+ *
+ * They are listed rather than hidden. A console that only shows what the
+ * connected key can do makes the boundary invisible, and the boundary is the
+ * interesting part: a browser wallet holding one signer key supplies one
+ * signature at most, and each of these needs two of three.
+ *
+ * The scripts live in the `scripts` workspace, so a command run from the
+ * repository root names it.
+ */
+export const ADMIN_ONLY: AdminOnly[] = [
+  {
+    title: 'Lift the halt',
+    text: 'Halting is one hot signature; starting the asset again is not. Being wrong about stopping costs an hour of downtime, being wrong about restarting can cost an investor their money.',
+    how: 'npm run admin --workspace scripts -- resume',
+  },
+  {
+    title: 'Change the share price',
+    text: 'A price of one stroop empties the inventory into whoever notices first, so a stolen operator key would be worth the whole tranche.',
+    how: 'npm run admin --workspace scripts -- set-price 120',
+  },
+  {
+    title: 'Withdraw from the buyback pool',
+    text: 'The only entrypoint in the sale that moves money outward.',
+    how: 'npm run admin --workspace scripts -- withdraw-buyback 100',
+  },
+  {
+    title: 'Issue or return shares',
+    text: 'The issuance already ran and can never run again, whoever signs. A forced return takes shares from a holder without their signature and can send them only to the treasury address fixed at deployment.',
+    how: 'share_token.mint / revoke_shares, 2-of-3',
+  },
+  {
+    title: 'Replace the contract code',
+    text: 'An upgrade uploads the new wasm and re-points the contract at it; the address and the stored state stay as they are.',
+    how: 'npm run upgrade --workspace scripts',
+  },
+  {
+    title: 'Hand the admin role on',
+    text: 'A handover names a successor on all five contracts, who then has to sign for it themselves.',
+    how: 'npm run admin --workspace scripts -- transfer-admin <G…>',
   },
 ];
 

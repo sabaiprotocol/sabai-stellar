@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { BuyOrderModal } from '@/components/BuyOrderModal';
 import { Badge, DataTable, type TableRow } from '@/components/DataTable';
+import { TxLink } from '@/components/TxFeedback';
 import { LoadError, Notice } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
@@ -99,7 +100,17 @@ export function OrderBook() {
         <DataTable headers={HEADERS} template={TEMPLATE} rows={rows} />
       )}
 
-      {closing.failed && <Notice tone='error'>{closing.failed.message}</Notice>}
+      {closing.failed && (
+        <Notice tone='error'>
+          {closing.failed.message}
+          {closing.failed.hash && (
+            <>
+              {' '}
+              <TxLink hash={closing.failed.hash} />
+            </>
+          )}
+        </Notice>
+      )}
 
       {buying && <BuyOrderModal order={buying} onClose={() => setBuying(null)} />}
     </section>

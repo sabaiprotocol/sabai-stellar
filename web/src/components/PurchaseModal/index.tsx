@@ -14,7 +14,7 @@ import { readFailure, useSaleState } from '@/hooks/useChainData';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { saleCall } from '@/lib/calls';
-import { clampAmount, formatAmount, formatXlm, plural } from '@/lib/format';
+import { clampAmount, formatBalance, formatXlm, plural } from '@/lib/format';
 import { FRIENDBOT_URL } from '@/lib/stellar';
 import styles from './PurchaseModal.module.scss';
 
@@ -27,7 +27,14 @@ export function PurchaseModal({ onClose }: Props) {
   const saleQuery = useSaleState();
   const sale = saleQuery.data ?? null;
   const kyc = useKycGate(address);
-  const { state: buy, busy: signing, label: txLabel, run } = useTxAction<number>();
+  const {
+    state: buy,
+    busy: signing,
+    unresolved,
+    label: txLabel,
+    run,
+    recheck,
+  } = useTxAction<{ shares: number; cost: bigint }>();
   const [dialled, setDialled] = useState(1);
   const [funding, setFunding] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
   const [consent, setConsent] = useState(false);
@@ -71,7 +78,7 @@ export function PurchaseModal({ onClose }: Props) {
       // The quote on the button, sent as the ceiling the contract enforces:
       // a price raised before this lands aborts instead of charging more.
       saleCall('buy', { buyer: address, amount: BigInt(amount), max_cost: costStroops }),
-      amount,
+      { shares: amount, cost: costStroops },
     );
   }, [address, costStroops, amount, run]);
 
@@ -94,7 +101,7 @@ export function PurchaseModal({ onClose }: Props) {
           {xlmBalance === undefined
             ? '…'
             : xlmBalance !== null
-              ? formatAmount(Number(xlmBalance).toFixed(2))
+              ? formatBalance(xlmBalance)
               : funding === 'idle' || funding === 'error'
                 ? '— (fund via friendbot)'
                 : 'Funding…'}
@@ -117,14 +124,14 @@ export function PurchaseModal({ onClose }: Props) {
       <KycGate
         kyc={kyc}
         busy={busy}
-        note='This asset is KYC-gated on-chain: the share token asks the compliance registry on every movement, so an address it has not cleared cannot hold shares at all. One free transaction adds yours — in production a licensed KYC provider signs this instead.'
+        note='This asset is KYC-gated on-chain: the share token asks the compliance registry before shares move, so an address it has not cleared cannot receive any. One free transaction adds yours — in production a licensed KYC provider signs this instead.'
       >
         <ConsentCheck checked={consent} onChange={setConsent} disabled={busy} />
         <Button
           variant='gradient'
           onClick={submitBuy}
           loading={signing}
-          disabled={busy || !consent || !sale || !sale.available || soldOut}
+          disabled={busy || unresolved || !consent || !sale || !sale.available || soldOut}
         >
           {txLabel ??
             (soldOut
@@ -139,9 +146,11 @@ export function PurchaseModal({ onClose }: Props) {
 
       <TxFeedback
         state={buy}
+        onRecheck={recheck}
         success={(bought) => (
           <>
-            You bought <b>{plural(bought, 'share')}</b> of {DEMO_ASSET.symbol}.
+            You bought <b>{plural(bought.shares, 'share')}</b> of {DEMO_ASSET.symbol} for{' '}
+            <b>{formatXlm(bought.cost)} XLM</b>.
           </>
         )}
       />

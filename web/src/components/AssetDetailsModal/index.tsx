@@ -233,9 +233,12 @@ export function AssetDetailsModal({ onClose }: Props) {
                     <code className={styles.inline}>deployments/testnet.json</code> when the code
                     was installed. This page compares them with nothing. The explorer shows the hash
                     the network stores for each contract, and{' '}
-                    <code className={styles.inline}>stellar contract build</code> on the repository
-                    gives the hash of the published code: when all three agree, the code running
-                    here is the code that is published.
+                    <code className={styles.inline}>npm run build:contracts</code> on the repository
+                    builds the published code as testnet runs it, the registry with its{' '}
+                    <code className={styles.inline}>demo</code> feature;{' '}
+                    <code className={styles.inline}>npm run verify-wasm --workspace scripts</code>{' '}
+                    then compares all three. When they agree, the code running here is the code that
+                    is published.
                   </p>
                   <h3 className={styles.subtitle}>Accounts</h3>
                   <ul className={styles.contracts}>

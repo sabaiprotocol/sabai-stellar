@@ -26,8 +26,10 @@ export function SellModal({ owned, onClose }: Props) {
   const {
     state: sell,
     busy,
+    unresolved,
     label: txLabel,
     run,
+    recheck,
   } = useTxAction<{ shares: number; payout: bigint }>();
   const [dialled, setDialled] = useState(1);
 
@@ -94,7 +96,9 @@ export function SellModal({ owned, onClose }: Props) {
         variant='gradient'
         onClick={submitSell}
         loading={busy}
-        disabled={busy || payoutStroops === null || worthless || amount === 0 || poolTooSmall}
+        disabled={
+          busy || unresolved || payoutStroops === null || worthless || amount === 0 || poolTooSmall
+        }
       >
         {txLabel ??
           (amount === 0
@@ -124,6 +128,7 @@ export function SellModal({ owned, onClose }: Props) {
 
       <TxFeedback
         state={sell}
+        onRecheck={recheck}
         success={(sold) => (
           <>
             You sold <b>{plural(sold.shares, 'share')}</b> back for{' '}

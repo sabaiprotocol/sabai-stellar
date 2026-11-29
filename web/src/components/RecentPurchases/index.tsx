@@ -3,6 +3,7 @@
 import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useRecentBuys } from '@/hooks/useChainData';
+import { batchNotice } from '@/lib/events';
 import { formatTime, formatXlm, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './RecentPurchases.module.scss';
@@ -11,10 +12,13 @@ import styles from './RecentPurchases.module.scss';
  *  on this page is on-chain, not a backend mock. */
 export function RecentPurchases() {
   const query = useRecentBuys();
-  const buys = query.data?.items ?? null;
+  const batch = query.data ?? null;
+  const buys = batch?.items ?? null;
+  const notice = batch && batchNotice(batch);
   const loadError = buys === null ? readFailure(query, 'recent purchases') : null;
 
-  // A feed with nothing in it is left out; one that could not be read says so.
+  // A feed with nothing in it is left out; one that could not be read says so,
+  // and so does one whose purchases could not all be read.
   if (loadError) {
     return (
       <section className={styles.feed} aria-label='Recent on-chain purchases'>
@@ -22,13 +26,14 @@ export function RecentPurchases() {
       </section>
     );
   }
-  if (buys === null || buys.length === 0) return null;
+  if (buys === null || (buys.length === 0 && !notice)) return null;
 
   return (
     <section className={styles.feed} aria-label='Recent on-chain purchases'>
       <h3 className={styles.title}>
         Recent purchases <span className={styles.live}>● live from Soroban RPC</span>
       </h3>
+      {notice && <p className={styles.notice}>{notice}</p>}
       <ul className={styles.list}>
         {buys.map((b) => (
           <li key={b.id} className={styles.row}>

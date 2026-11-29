@@ -37,7 +37,7 @@ describe('content security policy', () => {
     expect(dev['connect-src']).toContain('ws:');
   });
 
-  it('loads scripts, fonts and media from this origin only', () => {
+  it('names no host in script-src, and loads fonts and media from this origin only', () => {
     expect(prod['default-src']).toEqual(["'self'"]);
     expect(prod['font-src']).toEqual(["'self'"]);
     expect(prod['media-src']).toEqual(["'self'"]);

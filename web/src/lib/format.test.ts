@@ -7,8 +7,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_ERRORS,
   clampAmount,
+  DECLINED_MESSAGE,
   externalHref,
   formatAmount,
+  formatBalance,
   formatBps,
   formatDate,
   formatDateTime,
@@ -21,6 +23,7 @@ import {
   txErrorMessage,
   xlmToStroops,
 } from './format';
+import { SigningError } from './txErrors';
 
 describe('stroopsToXlm', () => {
   it.each([
@@ -50,7 +53,7 @@ describe('xlmToStroops', () => {
     ['0.0000001', 1n],
     ['  50  ', 500_000_000n],
     ['007', 70_000_000n],
-    ['12345678901234567.8901234', 123_456_789_012_345_678_901_234n],
+    ['922337203685.4775807', 2n ** 63n - 1n],
   ])('%j -> %d', (input, stroops) => {
     expect(xlmToStroops(input)).toBe(stroops);
   });
@@ -72,14 +75,17 @@ describe('xlmToStroops', () => {
     ['1 000', 'inner space'],
     ['abc', 'not a number'],
     ['0x10', 'hex'],
+    ['12345678901234567.8901234', 'more than any XLM balance can hold'],
   ])('rejects %j (%s)', (input) => {
     expect(xlmToStroops(input)).toBeNull();
   });
 
-  it('refuses an amount no i128 can hold', () => {
-    const max = 2n ** 127n - 1n;
+  it('refuses an amount no XLM balance (an i64 of stroops) can hold', () => {
+    const max = 2n ** 63n - 1n;
     expect(xlmToStroops(stroopsToXlm(max))).toBe(max);
     expect(xlmToStroops(stroopsToXlm(max + 1n))).toBeNull();
+    // Inside i128, which the argument encoder would take, but never payable.
+    expect(xlmToStroops(stroopsToXlm(2n ** 127n - 1n))).toBeNull();
   });
 
   it('round-trips through stroopsToXlm', () => {
@@ -101,6 +107,30 @@ describe('formatAmount / formatXlm', () => {
   it('formats stroops as grouped XLM', () => {
     expect(formatXlm(1_000_000_000_000n)).toBe('100,000');
     expect(formatXlm(12_345_678_900n)).toBe('1,234.56789');
+  });
+});
+
+describe('formatBalance', () => {
+  it.each([
+    ['99.9960000', '99.99'],
+    ['99.9999999', '99.99'],
+    ['100.0000000', '100.00'],
+    ['10000.0000000', '10,000.00'],
+    ['0.0050000', '0.00'],
+    ['1234567.8912345', '1,234,567.89'],
+    ['7', '7.00'],
+    ['007.5', '7.50'],
+  ])('%j -> %j, never rounding up', (balance, shown) => {
+    expect(formatBalance(balance)).toBe(shown);
+  });
+
+  it('does not show a balance just short of a price as that price', () => {
+    // 99.996 XLM rounded to nearest is "100.00", beside a 100 XLM share.
+    expect(formatBalance('99.9960000')).not.toBe('100.00');
+  });
+
+  it('shows anything that is not a plain decimal as it came', () => {
+    expect(formatBalance('n/a')).toBe('n/a');
   });
 });
 
@@ -238,7 +268,7 @@ describe('txErrorMessage', () => {
     );
   });
 
-  it('lets a contract code win over the loose "declined" and "balance" patterns', () => {
+  it('lets a contract code win over the loose balance pattern', () => {
     const noisy = new Error(
       'Simulation failed: HostError: Error(Contract, #306)\n' +
         'Event log: ["transfer denied", "insufficient balance", "request rejected"]',
@@ -246,13 +276,21 @@ describe('txErrorMessage', () => {
     expect(txErrorMessage(noisy)).toBe(CONTRACT_ERRORS[306]);
   });
 
-  it('reports a declined signature', () => {
-    expect(txErrorMessage(new Error('The user rejected this request.'))).toBe(
-      'Signature request was declined in Freighter.',
+  it('reports a declined signature from the signing step', () => {
+    expect(txErrorMessage(new SigningError('The user rejected this request.', true))).toBe(
+      DECLINED_MESSAGE,
     );
-    expect(txErrorMessage('User declined access')).toBe(
-      'Signature request was declined in Freighter.',
-    );
+  });
+
+  it('does not read "rejected" or "declined" elsewhere as a declined signature', () => {
+    for (const text of [
+      'The contract rejected the call when it ran on-chain.',
+      'The network rejected the resources this transaction declared. Try again.',
+      'User declined access',
+      'permission denied',
+    ]) {
+      expect(txErrorMessage(new Error(text))).toBe(text);
+    }
   });
 
   it('reads an unknown contract code as a balance problem only when the text says so', () => {

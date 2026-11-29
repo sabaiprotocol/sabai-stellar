@@ -69,7 +69,10 @@ export function ActionCard({ action, address, state, allowed, tx }: Props) {
               variant={button.quiet ? 'secondary' : 'gradient'}
               className={styles.rowButton}
               loading={running === button.id}
-              disabled={tx.busy || !allowed || call === null || done}
+              // Every switch waits on an unknown outcome, not only the one that
+              // produced it: the console has one transaction slot, and a call
+              // from another card would replace the warning with its own result.
+              disabled={tx.busy || tx.unresolved || !allowed || call === null || done}
               onClick={() => {
                 if (call) void tx.run(call, button.id);
               }}
@@ -86,6 +89,7 @@ export function ActionCard({ action, address, state, allowed, tx }: Props) {
       {/* Always mounted, so its live region exists before the first phase. */}
       <TxFeedback
         state={mine ? tx.state : IDLE}
+        onRecheck={tx.recheck}
         success={(id) => `${actionLabel(id)} — confirmed.`}
       />
     </div>

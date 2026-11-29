@@ -1,8 +1,20 @@
+import { Networks } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { CONNECTING, NO_SESSION, type Session, sessionAfter, sessionFor } from './session';
+import {
+  CONNECTING,
+  NO_SESSION,
+  type Session,
+  sessionAfter,
+  sessionFor,
+  type WalletNetwork,
+} from './session';
 
 const ALICE = 'GALICE';
 const BOB = 'GBOB';
+
+const TESTNET: WalletNetwork = { name: 'TESTNET', passphrase: Networks.TESTNET };
+const PUBLIC: WalletNetwork = { name: 'PUBLIC', passphrase: Networks.PUBLIC };
+const FUTURENET: WalletNetwork = { name: 'FUTURENET', passphrase: Networks.FUTURENET };
 
 const connected = (address: string): Session => ({
   status: 'connected',
@@ -11,7 +23,7 @@ const connected = (address: string): Session => ({
 });
 const wrongNetwork: Session = { status: 'wrong-network', address: null, network: 'PUBLIC' };
 
-const seen = (address: string, network = 'TESTNET', failed = false) => ({
+const seen = (address: string, network: WalletNetwork = TESTNET, failed = false) => ({
   address,
   network,
   failed,
@@ -19,12 +31,29 @@ const seen = (address: string, network = 'TESTNET', failed = false) => ({
 
 describe('sessionFor', () => {
   it('connects an account on testnet', () => {
-    expect(sessionFor(ALICE, 'TESTNET')).toEqual(connected(ALICE));
+    expect(sessionFor(ALICE, TESTNET)).toEqual(connected(ALICE));
   });
 
   it('keeps no address on any other network', () => {
-    expect(sessionFor(ALICE, 'PUBLIC')).toEqual(wrongNetwork);
-    expect(sessionFor(ALICE, 'FUTURENET').address).toBeNull();
+    expect(sessionFor(ALICE, PUBLIC)).toEqual(wrongNetwork);
+    expect(sessionFor(ALICE, FUTURENET).address).toBeNull();
+  });
+
+  it('decides by the passphrase a signature commits to, not by the name', () => {
+    // A custom network can be called anything, TESTNET included.
+    const impostor = { name: 'TESTNET', passphrase: 'Some Other Network ; 2026' };
+    expect(sessionFor(ALICE, impostor)).toEqual({
+      status: 'wrong-network',
+      address: null,
+      network: 'TESTNET',
+    });
+    // And the real testnet under a name of the user's choosing is testnet.
+    const renamed = { name: 'My testnet RPC', passphrase: Networks.TESTNET };
+    expect(sessionFor(ALICE, renamed)).toEqual({
+      status: 'connected',
+      address: ALICE,
+      network: 'My testnet RPC',
+    });
   });
 });
 
@@ -34,7 +63,7 @@ describe('sessionAfter', () => {
   });
 
   it('drops the address when the wallet leaves testnet', () => {
-    expect(sessionAfter(connected(ALICE), seen(ALICE, 'PUBLIC'))).toEqual(wrongNetwork);
+    expect(sessionAfter(connected(ALICE), seen(ALICE, PUBLIC))).toEqual(wrongNetwork);
   });
 
   it('reconnects when the wallet comes back to testnet', () => {
@@ -44,15 +73,16 @@ describe('sessionAfter', () => {
   it('returns the same object when nothing changed, so nothing re-renders', () => {
     const current = connected(ALICE);
     expect(sessionAfter(current, seen(ALICE))).toBe(current);
-    expect(sessionAfter(wrongNetwork, seen(ALICE, 'PUBLIC'))).toBe(wrongNetwork);
+    expect(sessionAfter(wrongNetwork, seen(ALICE, PUBLIC))).toBe(wrongNetwork);
   });
 
   it('leaves the session alone when the extension is locked or unreadable', () => {
     const current = connected(ALICE);
-    expect(sessionAfter(current, seen('', ''))).toBe(current);
-    expect(sessionAfter(current, seen('', '', true))).toBe(current);
-    expect(sessionAfter(current, seen(BOB, 'TESTNET', true))).toBe(current);
-    expect(sessionAfter(current, seen(BOB, ''))).toBe(current);
+    const blank = { name: '', passphrase: '' };
+    expect(sessionAfter(current, seen('', blank))).toBe(current);
+    expect(sessionAfter(current, seen('', blank, true))).toBe(current);
+    expect(sessionAfter(current, seen(BOB, TESTNET, true))).toBe(current);
+    expect(sessionAfter(current, seen(BOB, blank))).toBe(current);
   });
 
   it('never connects a user who is not in a session', () => {

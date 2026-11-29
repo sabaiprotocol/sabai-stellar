@@ -34,7 +34,7 @@ const BPS = 10_000n;
  *  preview, then the shares move into on-chain escrow. */
 export function ListSharesModal({ owned, onClose }: Props) {
   const { address } = useWallet();
-  const { state: list, busy, label: txLabel, run } = useTxAction<number>();
+  const { state: list, busy, unresolved, label: txLabel, run, recheck } = useTxAction<number>();
   const [dialled, setDialled] = useState(1);
   /** null until the user types: the field then shows the live primary price. */
   const [typedPrice, setTypedPrice] = useState<string | null>(null);
@@ -151,7 +151,7 @@ export function ListSharesModal({ owned, onClose }: Props) {
         variant='gradient'
         onClick={submitList}
         loading={busy}
-        disabled={busy || !consent || amount === 0 || priceInvalid || config === null}
+        disabled={busy || unresolved || !consent || amount === 0 || priceInvalid || config === null}
       >
         {txLabel ?? `List ${plural(amount, 'share')} for sale`}
       </Button>
@@ -161,7 +161,8 @@ export function ListSharesModal({ owned, onClose }: Props) {
       {rateOutOfBand && config && (
         <Notice tone='error'>
           The price must stay between {stroopsToXlm(config.minRateStroops)} and{' '}
-          {stroopsToXlm(config.maxRateStroops)} XLM per share — the band the admin sets on-chain.
+          {stroopsToXlm(config.maxRateStroops)} XLM per share — the band fixed on-chain when the
+          exchange was deployed.
         </Notice>
       )}
 
@@ -173,6 +174,7 @@ export function ListSharesModal({ owned, onClose }: Props) {
 
       <TxFeedback
         state={list}
+        onRecheck={recheck}
         success={(listed) => (
           <>
             Listed <b>{plural(listed, 'share')}</b> on the secondary market.

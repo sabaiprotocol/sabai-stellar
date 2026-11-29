@@ -1,7 +1,8 @@
 import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { type AdminState, DEPLOYMENT } from '@/lib/stellar';
-import { type AdminButton, actionLabel, PANELS, parseOrderId, STATS } from './actions';
+import scriptsPackage from '../../../../scripts/package.json';
+import { ADMIN_ONLY, type AdminButton, actionLabel, PANELS, parseOrderId, STATS } from './actions';
 
 const WHO = Keypair.random().publicKey();
 const { assetSale, exchange, rewards, registry } = DEPLOYMENT.contracts;
@@ -114,8 +115,51 @@ describe('the admin console', () => {
   });
 
   it('names a button by its action for the result line', () => {
-    expect(actionLabel('halt')).toBe('Halt every movement of shares: Halt');
+    expect(actionLabel('halt')).toBe('Halt the asset: Halt');
     expect(actionLabel('unknown')).toBe('unknown');
+  });
+
+  const textOf = (title: string) => {
+    const action = PANELS.flatMap((p) => p.actions).find((a) => a.title === title);
+    if (!action) throw new Error(`no action ${title}`);
+    return action.text.join('\n');
+  };
+
+  it('says what the halt leaves running', () => {
+    // compliance-registry `pause` makes `allowed` false; share-token
+    // `revoke_shares` does not ask, and rewards `deposit` / `claim` do not either.
+    const halt = textOf('Halt the asset');
+    expect(halt).toContain('stops every movement of shares the registry is asked about');
+    expect(halt).toContain('It does not stop the admin’s forced return of shares');
+    expect(halt).toContain('deposits of income, or claims');
+    expect(halt).not.toMatch(/all five contracts|every write/);
+  });
+
+  it('does not promise a cancellation the registry can refuse', () => {
+    const market = textOf('Secondary market');
+    expect(market).not.toMatch(/always cancel/);
+    expect(market).toContain('not while the asset is halted');
+  });
+});
+
+describe('the admin-only list', () => {
+  const commands = ADMIN_ONLY.map((item) => item.how).filter((how) => how.startsWith('npm '));
+
+  it('gives every command in a form that runs from the repository root', () => {
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) {
+      const script = command.match(/^npm run (\S+) --workspace scripts( -- .+)?$/)?.[1];
+      expect(script, command).toBeDefined();
+      expect(Object.keys(scriptsPackage.scripts), command).toContain(script);
+    }
+  });
+
+  it('points at the upgrade and the handover, not at the drill or a redeploy', () => {
+    expect(commands).toContain('npm run upgrade --workspace scripts');
+    expect(commands).toContain('npm run admin --workspace scripts -- transfer-admin <G…>');
+    for (const command of commands) {
+      expect(command).not.toMatch(/governance-drill|deploy/);
+    }
   });
 
   it('prints every stat from the state alone', () => {

@@ -2,6 +2,7 @@
 
 import { ImageGallery } from '@/components/ImageGallery';
 import { InfoGrid, type InfoGridItem } from '@/components/InfoGrid';
+import { TxLink } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Notice } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
@@ -119,7 +120,15 @@ export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore }: Pro
                 {closing.closingId === order.id ? closing.label : 'Close order'}
               </Button>
               {closing.failed?.orderId === order.id && (
-                <Notice tone='error'>{closing.failed.message}</Notice>
+                <Notice tone='error'>
+                  {closing.failed.message}
+                  {closing.failed.hash && (
+                    <>
+                      {' '}
+                      <TxLink hash={closing.failed.hash} />
+                    </>
+                  )}
+                </Notice>
               )}
             </div>
           </article>

@@ -27,8 +27,10 @@ export interface DemoDocument {
   sections: DocSection[];
 }
 
-const { asset, exchange, contracts } = deployment;
+const { asset, exchange, contracts, accounts, governance } = deployment;
 const symbol = asset.symbol;
+/** "2 of its 3": the admin multisig's quorum, as the deployment records it. */
+const quorum = `${governance.quorum} of its ${governance.signers}`;
 const totalShares = formatAmount(asset.totalShares);
 /** One share as a percentage of the asset, e.g. "0.1". */
 const oneSharePct = String(Number((100 / Number(asset.totalShares)).toFixed(4)));
@@ -79,14 +81,15 @@ export const DOCUMENTS: DemoDocument[] = [
       {
         paragraphs: [
           'Every rule below is enforced by the Soroban contracts listed in the On-chain tab — there is no backend that can override them.',
+          `What can change them is new contract code: the admin multisig, with ${quorum} signatures, can upgrade any of the five contracts. Each upgrade is published on-chain with the hash of the code it installs.`,
         ],
       },
       {
         heading: 'Eligibility',
         list: [
-          'Only addresses the compliance registry has cleared can hold shares. The share token asks the registry on every movement — purchase, sale, listing, fill and plain wallet-to-wallet transfer alike — so there is no route around it.',
+          'An address the compliance registry has not cleared cannot receive shares. The share token asks the registry about both sides before shares move — purchase, sale, listing, fill, cancellation and plain wallet-to-wallet transfer alike — so a holder cannot step around it by sending shares directly. The one movement it does not ask about is a forced return to the treasury, described below.',
           'In this demo anyone can clear themselves with one free transaction ("Pass demo KYC"); in production only a licensed KYC provider writes the registry.',
-          'The registry can suspend one holder, or halt every movement of shares at once. Income already earned stays claimable through a halt.',
+          'The KYC provider can suspend one holder, who can then neither move nor receive shares. The operator or the admin can halt the whole deployment, which stops every movement of shares the registry is asked about. Income already earned stays claimable through a halt; a suspended holder cannot claim until the suspension is lifted, though their income keeps accruing.',
         ],
       },
       {
@@ -94,8 +97,16 @@ export const DOCUMENTS: DemoDocument[] = [
         list: [
           'The sale contract holds unsold inventory and sells at its current price; payment goes to the treasury account, less the platform commission, in the same transaction that delivers the shares.',
           `The sale commission is ${formatBps(asset.saleCommissionBps)}% of the price, fixed when the sale was deployed.`,
-          'The operator can open or close the sale; only the admin multisig can change the price. Neither can take shares out of a holder’s wallet.',
+          'The operator can open or close the sale; only the admin multisig can change the price.',
           'A purchase names the most it will pay, so a price raised while you sign aborts the purchase instead of charging more.',
+        ],
+      },
+      {
+        heading: 'Forced return of shares',
+        list: [
+          `The operator cannot take shares out of a holder’s wallet. The admin multisig can, with ${quorum} signatures and without the holder’s: \`revoke_shares\` on the share token exists for a court order, a probate transfer, a sanctions confiscation or a holder whose keys are lost.`,
+          `The shares go to the treasury address fixed when the token was deployed (${accounts.treasury}) and can go nowhere else; the token has no setter for it. Each return publishes a \`shares_revoked\` event next to the ordinary transfer, so it cannot pass for a trade.`,
+          'It is the one movement of shares the registry is not asked about, because the address it takes from is usually one the registry has suspended or revoked. A halt does not stop it either.',
         ],
       },
       {
@@ -110,7 +121,7 @@ export const DOCUMENTS: DemoDocument[] = [
         heading: 'Secondary market',
         list: [
           `Sellers list shares at their own price, inside the band fixed when the exchange was deployed: ${xlm(exchange.minRateStroops)} to ${xlm(exchange.maxRateStroops)} per share.`,
-          'Listed shares move into contract escrow until the order is filled or cancelled; the seller can always cancel, even while trading is paused.',
+          'Listed shares move into contract escrow until the order is filled or cancelled. Pausing the market does not stop the seller cancelling. A cancellation hands the shares back through an ordinary token transfer, which the registry has to clear, so it does not go through while the deployment is halted or while the seller is suspended or no longer cleared; the shares wait in escrow, still the seller’s, until the halt or the suspension is lifted or the seller is cleared again.',
           `Buyers may fill an order partially. The platform commission, ${formatBps(exchange.commissionBps)}% fixed at deployment, is deducted from the seller’s proceeds in the same atomic transaction.`,
           'The order book is bounded, in total and per seller, so no single address can make it expensive for everyone else to use.',
           'Both sides of every trade must be cleared by the registry.',
@@ -121,7 +132,7 @@ export const DOCUMENTS: DemoDocument[] = [
         list: [
           `The issuer deposits income in rounds. Each round is divided pro rata across all ${totalShares} shares and credited to whoever holds them at the moment it is deposited.`,
           'The share token reports every balance change to the distributor. Income you have earned therefore stays yours when you later sell, list or transfer the shares, and shares earn for their new holder from the moment they arrive — no extra transaction on either side.',
-          'Holders claim their balance at any time. Rounds deposited before you held the shares are not yours.',
+          'Holders claim their balance whenever they choose, through a halt as well; only a holder the KYC provider has suspended cannot, until the suspension is lifted. Rounds deposited before you held the shares are not yours.',
           'Shares in the sale’s inventory or escrowed in an open order are held by a contract, which cannot claim; their slice of a round stays in the pool. A seller earns on the shares again the moment the order is cancelled.',
           'Simplification of this PoC: a round is not weighted by how long the shares were held, so someone who bought a minute before a deposit is paid the same as someone who held all quarter.',
         ],
@@ -143,7 +154,7 @@ export const DOCUMENTS: DemoDocument[] = [
         list: [
           'KYC/AML: the whitelist is self-service so reviewers can walk the whole flow. A production deployment gates it behind an identity provider (SEP-12) and sanctions screening.',
           `Issuer: no legal entity stands behind ${symbol}. In the reference structure one company is formed per asset — a Wyoming DAO LLC — and the tokens are membership interests in it; the document set is drafted (docs/legal/ in the repository, hashed onto the share token) but nothing is incorporated and no title has been transferred.`,
-          'Custody: keys stay in the user’s Freighter wallet; there is no recovery path if they are lost.',
+          'Custody: keys stay in the user’s Freighter wallet, and nothing here recovers them. If they are lost, the admin multisig can return that wallet’s shares to the treasury (see the token terms), but this demo has no process for handing them to the holder again.',
           'Market data: prices are whatever participants set on testnet — they reflect nothing real.',
         ],
       },
@@ -182,7 +193,7 @@ export const DOCUMENTS: DemoDocument[] = [
         list: [
           'Open any address on stellar.expert and compare the contract state with what the app shows.',
           'Buy one share, then find the resulting "buy" event under the sale contract — the Transactions page reads exactly those events.',
-          'Rebuild the contracts from source (`stellar contract build`) and compare each wasm hash with the one the network stores for the contract. This app does not make that comparison for you.',
+          'Rebuild the contracts from source with `npm run build:contracts` — it builds the testnet set, whose registry includes the `demo` feature — then run `npm run verify-wasm --workspace scripts`, which compares each artifact’s hash with the one the deployment file records and the one the network stores for the contract. This app does not make that comparison for you.',
           'Call any read method yourself: `stellar contract invoke --id <contract> -- price` returns the same value the card shows.',
         ],
       },

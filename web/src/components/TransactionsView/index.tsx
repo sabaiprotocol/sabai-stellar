@@ -8,8 +8,8 @@ import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useActivity } from '@/hooks/useChainData';
-import type { ActivityRecord } from '@/lib/events';
-import { formatDateTime, formatXlm, plural, shortAddress, stroopsToXlm } from '@/lib/format';
+import { type ActivityRecord, batchNotice } from '@/lib/events';
+import { formatDateTime, formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './TransactionsView.module.scss';
 
@@ -216,6 +216,7 @@ export function TransactionsView() {
   }
 
   const loadError = readFailure(activity, 'your transaction history');
+  const notice = batch && batchNotice(batch);
   const filtered = (batch?.items ?? []).filter((r) => tabOf(r) === tab);
   const { headers, template } = COLUMNS[tab];
 
@@ -256,14 +257,7 @@ export function TransactionsView() {
 
           {loadError && <LoadError message={loadError} onRetry={activity.refetch} />}
 
-          {batch !== null && (batch.truncated || batch.undecoded > 0) && (
-            <p className={styles.syncNote}>
-              {batch.truncated &&
-                'The oldest events in the window were left out to keep the read small. '}
-              {batch.undecoded > 0 &&
-                `${plural(batch.undecoded, 'event')} could not be read and ${batch.undecoded === 1 ? 'is' : 'are'} not listed.`}
-            </p>
-          )}
+          {notice && <p className={styles.syncNote}>{notice}</p>}
 
           {batch === null ? (
             !loadError && (

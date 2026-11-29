@@ -33,6 +33,19 @@ export function useCloseOrder() {
     closingId: state.step === 'signing' ? state.meta : null,
     /** What the button of the order in flight says. */
     label,
-    failed: state.step === 'error' ? { orderId: state.meta, message: state.message } : null,
+    /**
+     * The last cancellation, when it did not confirm. `hash` is set when it
+     * went out and its outcome is unknown. A second attempt is safe either way
+     * - an order already closed is refused, not closed twice - so no button
+     * waits on it.
+     */
+    failed:
+      state.step === 'error' || state.step === 'unknown'
+        ? {
+            orderId: state.meta,
+            message: state.message,
+            hash: state.step === 'unknown' ? state.hash : null,
+          }
+        : null,
   };
 }

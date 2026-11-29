@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Notice } from '@/components/UI/Notice';
+import { Notice, NoticeAction } from '@/components/UI/Notice';
 import type { TxState } from '@/hooks/useTxAction';
 import { EXPLORER } from '@/lib/stellar';
 import type { TxPhase } from '@/lib/tx';
@@ -15,14 +15,17 @@ interface Props<T> {
   state: TxState<T>;
   /** The sentence for a confirmed transaction, given what was signed for. */
   success: (meta: T) => ReactNode;
+  /** Asks the network again about a transaction whose outcome is unknown. */
+  onRecheck?: () => unknown;
 }
 
 /**
  * Everything a form shows about the transaction it started: the phase while
  * it is in flight (for assistive tech - sighted users read it off the button),
- * then the confirmation with its explorer link, or the reason it failed.
+ * then the confirmation with its explorer link, the reason it failed, or - when
+ * nobody could tell - the transaction to look up before trying again.
  */
-export function TxFeedback<T>({ state, success }: Props<T>) {
+export function TxFeedback<T>({ state, success, onRecheck }: Props<T>) {
   return (
     <>
       {/* Mounted from the start: a live region only announces changes made
@@ -39,6 +42,18 @@ export function TxFeedback<T>({ state, success }: Props<T>) {
       )}
 
       {state.step === 'error' && <Notice tone='error'>{state.message}</Notice>}
+
+      {state.step === 'unknown' && (
+        <Notice tone='error'>
+          <p>{state.message}</p>
+          <TxLink hash={state.hash} />
+          {onRecheck && (
+            <p>
+              <NoticeAction onClick={onRecheck}>Check again</NoticeAction>
+            </p>
+          )}
+        </Notice>
+      )}
     </>
   );
 }

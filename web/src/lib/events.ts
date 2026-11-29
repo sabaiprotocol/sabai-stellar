@@ -1,4 +1,5 @@
 import { Address, type rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { formatXlm, plural } from './format';
 import { DEPLOYMENT, rpcServer } from './stellar';
 
 /**
@@ -41,6 +42,25 @@ export interface EventBatch<T> {
   truncated: boolean;
   /** Events that came back but did not have the shape their name promises. */
   undecoded: number;
+}
+
+/**
+ * What a batch leaves out, in one sentence for under the list it fills - or
+ * null when it is complete. Every view of events says it the same way.
+ */
+export function batchNotice(
+  batch: Pick<EventBatch<unknown>, 'truncated' | 'undecoded'>,
+): string | null {
+  const parts: string[] = [];
+  if (batch.truncated) {
+    parts.push('The oldest events in the window were left out to keep the read small.');
+  }
+  if (batch.undecoded > 0) {
+    parts.push(
+      `${plural(batch.undecoded, 'event')} could not be read and ${batch.undecoded === 1 ? 'is' : 'are'} not listed.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
 }
 
 /* ───────────────────────────── decoding ───────────────────────────── */
@@ -213,7 +233,44 @@ export interface RawActivity extends EventMeta {
   actors: string[];
   /** Data fields as strings, ready to print. */
   data: string[];
+  /**
+   * The event's layout is known, so its payment amounts are printed in XLM.
+   * When false every value is printed as the contract emitted it, and an
+   * amount of XLM is a count of stroops.
+   */
+  inUnits: boolean;
 }
+
+/**
+ * The data fields of every event the feed's three contracts publish, in order,
+ * with the ones that are amounts of XLM marked. Share counts, order ids, flags
+ * and addresses print as they are. Kept in step with each contract's
+ * `src/events.rs`; the names are unique across the three.
+ */
+const FEED_FIELDS = new Map<string, readonly ('xlm' | 'as-is')[]>([
+  // asset-sale
+  ['buy', ['as-is', 'xlm', 'xlm']], // amount, cost, commission
+  ['sell', ['as-is', 'xlm']], // amount, payout
+  ['price_changed', ['xlm', 'xlm']], // old, new
+  ['availability_changed', ['as-is']], // available
+  ['shares_withdrawn', ['as-is']], // amount
+  ['buyback_funded', ['as-is', 'xlm']], // from, amount
+  ['buyback_withdrawn', ['as-is', 'xlm']], // to, amount
+  // asset-exchange
+  ['order_added', ['as-is', 'as-is', 'xlm']], // order_id, amount, rate
+  ['order_swap', ['as-is', 'as-is', 'xlm', 'xlm']], // order_id, amount, cost, payout
+  ['order_closed', ['as-is', 'as-is']], // order_id, by_admin
+  // rewards-distributor
+  ['deposit', ['xlm']], // amount
+  ['settled', ['as-is', 'xlm']], // earning, owed
+  ['claim', ['xlm']], // amount
+  // governance, in all three
+  ['admin_transfer_started', ['as-is']], // to
+  ['admin_transferred', ['as-is']], // to
+  ['admin_transfer_cancelled', ['as-is']], // cancelled
+  ['operator_changed', ['as-is']], // to
+  ['upgraded', []],
+]);
 
 /**
  * A value as text. Bytes - a wasm hash in `upgraded`, a document hash in
@@ -229,7 +286,17 @@ function printed(value: unknown): string {
 export function decodeRawActivity(event: rpc.Api.EventResponse): RawActivity {
   const { topics, data, ...rest } = open(event);
   const values = Array.isArray(data) ? data : data === null || data === undefined ? [] : [data];
-  return { ...rest, actors: topics.map(printed), data: values.map(printed) };
+  const fields = FEED_FIELDS.get(rest.name);
+  return {
+    ...rest,
+    actors: topics.map(printed),
+    data: values.map((value, i) =>
+      fields?.[i] === 'xlm' && typeof value === 'bigint'
+        ? `${formatXlm(value)} XLM`
+        : printed(value),
+    ),
+    inUnits: fields !== undefined,
+  };
 }
 
 /** Run a decoder over a page of events, counting what it refuses. */

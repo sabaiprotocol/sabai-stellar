@@ -34,7 +34,14 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
   const order = live ?? picked;
   const gone = book !== undefined && live === undefined;
   const kyc = useKycGate(address);
-  const { state: buy, busy: signing, label: txLabel, run } = useTxAction<number>();
+  const {
+    state: buy,
+    busy: signing,
+    unresolved,
+    label: txLabel,
+    run,
+    recheck,
+  } = useTxAction<{ shares: number; cost: bigint }>();
   const [dialled, setDialled] = useState(1);
   const [consent, setConsent] = useState(false);
 
@@ -42,15 +49,16 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
   const max = gone ? 0 : Number(order.remaining);
   const amount = clampAmount(dialled, max);
 
+  /** An order's price is fixed when it is placed, so this is what a fill charges. */
+  const costStroops = order.rate * BigInt(amount);
+
   const submitBuy = useCallback(async () => {
     if (!address) return;
     await run(
       exchangeCall('swap_order', { buyer: address, order_id: order.id, amount: BigInt(amount) }),
-      amount,
+      { shares: amount, cost: costStroops },
     );
-  }, [address, order.id, amount, run]);
-
-  const totalCost = formatXlm(order.rate * BigInt(amount));
+  }, [address, order.id, amount, costStroops, run]);
 
   return (
     <Modal label='Buy from order' className={styles.modal} busy={busy} onClose={onClose}>
@@ -104,9 +112,9 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
           variant='gradient'
           onClick={submitBuy}
           loading={signing}
-          disabled={busy || !consent || amount === 0}
+          disabled={busy || unresolved || !consent || amount === 0}
         >
-          {txLabel ?? `Buy for ${totalCost} XLM`}
+          {txLabel ?? `Buy for ${formatXlm(costStroops)} XLM`}
         </Button>
       </KycGate>
 
@@ -123,9 +131,11 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
 
       <TxFeedback
         state={buy}
+        onRecheck={recheck}
         success={(bought) => (
           <>
-            You bought <b>{plural(bought, 'share')}</b> from {shortAddress(order.seller)}.
+            You bought <b>{plural(bought.shares, 'share')}</b> from {shortAddress(order.seller)} for{' '}
+            <b>{formatXlm(bought.cost)} XLM</b>.
           </>
         )}
       />

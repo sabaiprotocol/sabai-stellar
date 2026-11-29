@@ -1,6 +1,11 @@
+import { OutcomeUnknown, SigningError } from './txErrors';
+
 const STROOPS_IN_XLM = 10_000_000n;
-/** Every amount a contract here takes is an i128. */
-const I128_MAX = 2n ** 127n - 1n;
+/**
+ * The contracts take i128 amounts, but XLM moves through the native asset
+ * contract, whose balances are i64: no account can pay more than this.
+ */
+const I64_MAX = 2n ** 63n - 1n;
 
 /** 1000000000n -> "100" ; 1234567n -> "0.1234567" (trailing zeros trimmed). */
 export function stroopsToXlm(stroops: bigint): string {
@@ -20,14 +25,27 @@ export function stroopsToXlm(stroops: bigint): string {
  * contract entrypoint that takes an amount rejects it. More than seven decimals
  * are refused rather than rounded, and so is a comma - "1,000" is one XLM to
  * half the world and a thousand to the other half. So is anything past the
- * i128 range, which the argument encoder would throw on rather than refuse.
+ * i64 range of an XLM balance, which no transaction could ever pay.
  */
 export function xlmToStroops(input: string): bigint | null {
   const m = input.trim().match(/^(\d+)(?:\.(\d{1,7}))?$/);
   if (!m) return null;
   const [, whole = '', frac = ''] = m;
   const stroops = BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
-  return stroops > 0n && stroops <= I128_MAX ? stroops : null;
+  return stroops > 0n && stroops <= I64_MAX ? stroops : null;
+}
+
+/**
+ * A Horizon balance ("99.9960000") to two decimals, rounded DOWN: "99.99".
+ *
+ * Rounding to nearest shows "100.00" beside a 100 XLM price the wallet cannot
+ * pay. Done on the string, so no float gets a say either.
+ */
+export function formatBalance(balance: string): string {
+  const m = balance.trim().match(/^(\d+)(?:\.(\d*))?$/);
+  if (!m) return balance;
+  const [, whole = '', frac = ''] = m;
+  return `${formatAmount(BigInt(whole))}.${frac.padEnd(2, '0').slice(0, 2)}`;
 }
 
 /** "100000" -> "100,000" ; "1234.5" -> "1,234.5". */
@@ -184,33 +202,56 @@ export const CONTRACT_ERRORS: ContractErrors = {
   902: 'There is no admin handover waiting to be accepted.',
 };
 
-const DECLINED = /declined|rejected|denied/i;
+export const DECLINED_MESSAGE = 'Signature request was declined in Freighter.';
 /* Narrow on purpose: "insufficient" alone also names an underpriced fee and a
    resource shortfall, neither of which a top-up fixes. */
 const NO_FUNDS = /not sufficient|insufficient balance|underfunded|enough XLM/i;
 const CONTRACT_CODE = /Error\(Contract, #(\d+)\)/;
+
+const truncated = (text: string) => (text.length > 220 ? `${text.slice(0, 220)}…` : text);
 
 /**
  * Anything thrown on the write path -> one sentence a user can act on.
  * Simulation failures carry the contract error as `Error(Contract, #306)`;
  * everything unrecognised falls through truncated rather than hidden.
  *
- * A contract code is looked for first. A failed simulation drags the host's
- * diagnostic events along with it, and those routinely contain "balance" or
- * "denied" - matching the loose patterns first would report a KYC refusal as
- * a declined signature.
+ * A declined signature is recognised by its type alone: only the signing step
+ * raises a `SigningError`, while a sentence about an on-chain failure can say
+ * "rejected" as easily as a wallet can. A contract code is looked for before
+ * the loose balance pattern, because a failed simulation drags the host's
+ * diagnostic events along, and those routinely contain "balance".
  */
 export function txErrorMessage(error: unknown): string {
+  if (error instanceof SigningError) {
+    return error.declined
+      ? DECLINED_MESSAGE
+      : truncated(`Freighter did not sign this transaction: ${error.message}`);
+  }
+  if (error instanceof OutcomeUnknown) return error.message;
+
   const raw = error instanceof Error ? error.message : String(error);
 
   const code = raw.match(CONTRACT_CODE);
   const known = code ? CONTRACT_ERRORS[Number(code[1])] : undefined;
   if (known) return known;
 
-  if (DECLINED.test(raw)) return 'Signature request was declined in Freighter.';
-
   if (NO_FUNDS.test(raw)) {
     return 'Not enough testnet XLM to complete this transaction.';
   }
-  return raw.length > 220 ? `${raw.slice(0, 220)}…` : raw;
+  return truncated(raw);
+}
+
+/**
+ * How a call that did not confirm ended, as the form that started it shows it.
+ * An unknown outcome keeps its hash: it is the one thing the user can check.
+ */
+export type TxFailure =
+  | { step: 'error'; message: string }
+  | { step: 'unknown'; message: string; hash: string; validUntil: number };
+
+export function txFailure(error: unknown): TxFailure {
+  const message = txErrorMessage(error);
+  return error instanceof OutcomeUnknown
+    ? { step: 'unknown', message, hash: error.hash, validUntil: error.validUntil }
+    : { step: 'error', message };
 }

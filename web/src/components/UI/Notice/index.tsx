@@ -30,6 +30,22 @@ interface LoadErrorProps {
   className?: string;
 }
 
+/** A text-style button inside a notice: the one thing to do about it. */
+export function NoticeAction({
+  onClick,
+  children,
+}: {
+  onClick: () => unknown;
+  children: ReactNode;
+}) {
+  // Called bare: a refetch handed the click event would read it as options.
+  return (
+    <button type='button' className={styles.retry} onClick={() => onClick()}>
+      {children}
+    </button>
+  );
+}
+
 /**
  * A read that failed, said out loud. Never rendered as an empty list or a
  * zero: "no orders" and "could not ask" are different facts.
@@ -41,10 +57,7 @@ export function LoadError({ message, onRetry, className }: LoadErrorProps) {
       {onRetry && (
         <>
           {' '}
-          {/* Called bare: a refetch handed the click event would read it as options. */}
-          <button type='button' className={styles.retry} onClick={() => onRetry()}>
-            Try again
-          </button>
+          <NoticeAction onClick={onRetry}>Try again</NoticeAction>
         </>
       )}
     </Notice>

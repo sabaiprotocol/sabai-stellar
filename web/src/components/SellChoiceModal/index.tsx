@@ -72,7 +72,7 @@ export function SellChoiceModal({ owned, onPick, onClose }: Props) {
           </span>
           <span className={styles.optionText}>
             Set your own price per share and wait for a buyer. Shares sit in on-chain escrow, buyers
-            can take them in parts, and you can cancel any time.
+            can take them in parts, and you can cancel the order to take back what is unsold.
           </span>
         </button>
       </div>

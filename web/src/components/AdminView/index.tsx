@@ -6,11 +6,12 @@ import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { readFailure, useAdminFeed, useAdminState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
+import { batchNotice } from '@/lib/events';
 import { formatTime, shortAddress } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER, hasConsoleAccess } from '@/lib/stellar';
 import { ActionCard } from './ActionCard';
 import styles from './AdminView.module.scss';
-import { PANELS, type Signer, STATS } from './actions';
+import { ADMIN_ONLY, PANELS, type Signer, STATS } from './actions';
 
 const ADMIN = DEPLOYMENT.accounts.admin;
 const OPERATOR = DEPLOYMENT.accounts.operator;
@@ -22,42 +23,6 @@ const CONTRACTS: { name: string; id: string }[] = [
   { name: 'Asset sale', id: DEPLOYMENT.contracts.assetSale },
   { name: 'Asset exchange', id: DEPLOYMENT.contracts.exchange },
   { name: 'Rewards distributor', id: DEPLOYMENT.contracts.rewards },
-];
-
-/**
- * Everything the multisig admin holds and this page therefore cannot run.
- *
- * They are listed rather than hidden. A console that only shows what the
- * connected key can do makes the boundary invisible, and the boundary is the
- * interesting part: a browser wallet supplies one signature, and each of these
- * needs two of three.
- */
-const ADMIN_ONLY: { title: string; text: string; how: string }[] = [
-  {
-    title: 'Lift the halt',
-    text: 'Halting is one hot signature; starting the asset again is not. Being wrong about stopping costs an hour of downtime, being wrong about restarting can cost an investor their money.',
-    how: 'npm run admin -- resume',
-  },
-  {
-    title: 'Change the share price',
-    text: 'A price of one stroop empties the inventory into whoever notices first, so a stolen operator key would be worth the whole tranche.',
-    how: 'npm run admin -- set-price 120',
-  },
-  {
-    title: 'Withdraw from the buyback pool',
-    text: 'The only entrypoint in the sale that moves money outward.',
-    how: 'npm run admin -- withdraw-buyback 100',
-  },
-  {
-    title: 'Issue or confiscate shares',
-    text: 'The issuance already ran and can never run again, whoever signs. A forced revocation returns shares to the treasury address fixed at deployment.',
-    how: 'share_token.mint / revoke_shares, 2-of-3',
-  },
-  {
-    title: 'Replace the contract code, or hand the admin role on',
-    text: 'An upgrade re-points a contract at wasm already installed on the network. A handover names a successor who then has to sign for it themselves.',
-    how: 'npm run governance-drill',
-  },
 ];
 
 /** Operator console: the switches one hot key holds, and the state behind them. */
@@ -72,7 +37,9 @@ export function AdminView() {
   const stateQuery = useAdminState(isOperator || isAdminAccount);
   const state = stateQuery.data ?? null;
   const feedQuery = useAdminFeed(isOperator || isAdminAccount);
-  const feed = feedQuery.data?.items ?? null;
+  const feedBatch = feedQuery.data ?? null;
+  const feed = feedBatch?.items ?? null;
+  const feedNotice = feedBatch && batchNotice(feedBatch);
 
   if (status !== 'connected' || !address) {
     return (
@@ -119,8 +86,10 @@ export function AdminView() {
         <EmptyCard title='This build is out of date'>
           <EmptyText>
             The registry names <code>{state.roles.operator}</code> as its operator, and this build
-            was compiled against <code>{OPERATOR}</code>. Re-run <code>npm run deploy</code> or
-            update <code>deployments/testnet.json</code>.
+            was compiled against <code>{OPERATOR}</code>. The operator was rotated on-chain since:
+            set <code>accounts.operator</code> in <code>deployments/testnet.json</code> to the
+            address the contracts name, and rebuild this app. Do not redeploy the contracts for this
+            — that would create five new ones.
           </EmptyText>
         </EmptyCard>
       )}
@@ -128,10 +97,12 @@ export function AdminView() {
       {isAdminAccount && (
         <EmptyCard title='This is the multisig account'>
           <EmptyText>
-            You connected the admin account itself. Its master key carries weight 0 and its medium
-            threshold is {quorum}, so Freighter can produce one of the {quorum} signatures every
-            admin call needs and the network will refuse anything sent from here. The state below is
-            live; the buttons are the operator&rsquo;s.
+            You connected the admin account itself. Its master key carries weight 0, so a signature
+            from it counts for nothing; the {signers} signers are separate keys, and every admin
+            call needs {quorum} of them. A browser wallet holding one signer key can supply one
+            signature at most, so this console deliberately offers no admin actions; each is listed
+            below with the command that runs it. The state below is live; the buttons are the
+            operator&rsquo;s.
           </EmptyText>
         </EmptyCard>
       )}
@@ -192,8 +163,12 @@ export function AdminView() {
 
       <section className={styles.panel}>
         <h3 className={styles.panelTitle}>
-          All transactions <span className={styles.panelHint}>every contract event, ~24h</span>
+          All transactions{' '}
+          <span className={styles.panelHint}>
+            sale, exchange and rewards events, ~24h · payments in XLM
+          </span>
         </h3>
+        {feedNotice && <p className={styles.actionText}>{feedNotice}</p>}
         {feedError ? (
           <LoadError message={feedError} onRetry={feedQuery.refetch} />
         ) : feed === null ? (
@@ -210,7 +185,11 @@ export function AdminView() {
                 <span className={styles.rowActors}>
                   {e.actors.map((a) => shortAddress(a)).join(' → ') || '—'}
                 </span>
-                <span className={styles.rowData}>{e.data.join(' · ') || '—'}</span>
+                <span className={styles.rowData}>
+                  {e.data.join(' · ') || '—'}
+                  {/* A layout this build does not know: its amounts are stroops. */}
+                  {!e.inUnits && e.data.length > 0 && ' (raw: any XLM amount is in stroops)'}
+                </span>
                 <time className={styles.rowTime} dateTime={e.closedAt}>
                   {formatTime(e.closedAt)}
                 </time>

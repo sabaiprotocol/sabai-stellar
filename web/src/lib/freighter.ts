@@ -7,10 +7,10 @@ import {
   signTransaction,
   WatchWalletChanges,
 } from '@stellar/freighter-api';
-import type { WalletSighting } from './session';
+import type { WalletNetwork, WalletSighting } from './session';
 
 export type ConnectResult =
-  | { ok: true; address: string; network: string }
+  | { ok: true; address: string; network: WalletNetwork }
   | { ok: false; message: string };
 
 export function isFreighterInstalled(): Promise<boolean> {
@@ -44,7 +44,11 @@ export function connectFreighter(): Promise<ConnectResult> {
     if (net.error) {
       return { ok: false, message: net.error.message };
     }
-    return { ok: true, address: access.address, network: net.network };
+    return {
+      ok: true,
+      address: access.address,
+      network: { name: net.network, passphrase: net.networkPassphrase },
+    };
   });
 }
 
@@ -65,7 +69,11 @@ export function restoreFreighter(): Promise<ConnectResult> {
     if (net.error) {
       return { ok: false, message: net.error.message };
     }
-    return { ok: true, address: addr.address, network: net.network };
+    return {
+      ok: true,
+      address: addr.address,
+      network: { name: net.network, passphrase: net.networkPassphrase },
+    };
   });
 }
 
@@ -85,7 +93,11 @@ export function watchFreighter(onSighting: (seen: WalletSighting) => void): () =
   let stopped = false;
   watcher.watch((seen) => {
     if (stopped) return;
-    onSighting({ address: seen.address, network: seen.network, failed: Boolean(seen.error) });
+    onSighting({
+      address: seen.address,
+      network: { name: seen.network, passphrase: seen.networkPassphrase },
+      failed: Boolean(seen.error),
+    });
   });
   return () => {
     stopped = true;

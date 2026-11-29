@@ -16,7 +16,7 @@ export const BLOCKED_MESSAGE: Record<BlockedReason, string> = {
   frozen:
     'This wallet is suspended by the compliance provider. Its shares are frozen in place and its rent keeps accruing; a suspension is lifted by the provider, not by registering again.',
   paused:
-    'The issuer has halted this asset. No shares can move until the halt is lifted. Rent already earned can still be claimed.',
+    'The issuer has halted this asset: no purchase, sale, listing, cancellation or transfer of shares goes through until the halt is lifted. Rent already earned can still be claimed.',
 };
 
 export function reasonFor(status: GateStatus): BlockedReason | null {
@@ -75,8 +75,14 @@ export function useKycGate(address: string | null) {
     registering: tx.busy,
     /** What the register button says while it works, or null when idle. */
     registerLabel: tx.label,
-    /** null when the last attempt did not fail. */
-    error: tx.state.step === 'error' ? tx.state.message : null,
+    /**
+     * null when the last attempt did not fail. Also set when it went out and
+     * its outcome is unknown; registering twice is harmless, so the button
+     * stays available.
+     */
+    error: tx.state.step === 'error' || tx.state.step === 'unknown' ? tx.state.message : null,
+    /** The transaction to look up when the outcome is unknown. */
+    errorHash: tx.state.step === 'unknown' ? tx.state.hash : null,
     register,
   };
 }

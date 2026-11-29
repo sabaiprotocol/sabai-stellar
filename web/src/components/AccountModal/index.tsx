@@ -6,7 +6,7 @@ import { Modal } from '@/components/UI/Modal';
 import { LoadError } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
 import { DEMO_ASSET } from '@/config/asset';
-import { formatAmount } from '@/lib/format';
+import { formatBalance } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './AccountModal.module.scss';
 
@@ -83,7 +83,7 @@ export function AccountModal({
             ? '…'
             : xlmBalance === null
               ? 'not funded yet'
-              : formatAmount(Number(xlmBalance).toFixed(2))}
+              : formatBalance(xlmBalance)}
         </span>
       </div>
       <div className={styles.walletRow}>

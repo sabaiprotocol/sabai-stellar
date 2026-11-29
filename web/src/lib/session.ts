@@ -1,7 +1,17 @@
-/** The network name Freighter reports for the one this deployment lives on. */
-export const TESTNET = 'TESTNET';
+import { NETWORK_PASSPHRASE } from '../config/network';
 
 export type WalletStatus = 'disconnected' | 'connecting' | 'wrong-network' | 'connected';
+
+/**
+ * A network as Freighter reports it. The passphrase is what a signature
+ * commits to, so it alone decides whether the wallet is on this deployment's
+ * network; the name is a label the user can give any custom network, and is
+ * kept only to say where the wallet is.
+ */
+export interface WalletNetwork {
+  name: string;
+  passphrase: string;
+}
 
 /**
  * Who is connected, as one value.
@@ -13,7 +23,7 @@ export type WalletStatus = 'disconnected' | 'connecting' | 'wrong-network' | 'co
 export interface Session {
   status: WalletStatus;
   address: string | null;
-  /** What Freighter said it is on, kept so the wrong-network notice can name it. */
+  /** The name of the network Freighter is on, so the wrong-network notice can say it. */
   network: string | null;
 }
 
@@ -21,16 +31,16 @@ export const NO_SESSION: Session = { status: 'disconnected', address: null, netw
 export const CONNECTING: Session = { status: 'connecting', address: null, network: null };
 
 /** The session an account on a given network amounts to. */
-export function sessionFor(address: string, network: string): Session {
-  return network === TESTNET
-    ? { status: 'connected', address, network }
-    : { status: 'wrong-network', address: null, network };
+export function sessionFor(address: string, network: WalletNetwork): Session {
+  return network.passphrase === NETWORK_PASSPHRASE
+    ? { status: 'connected', address, network: network.name }
+    : { status: 'wrong-network', address: null, network: network.name };
 }
 
 /** What Freighter's watcher reports each time it looks. */
 export interface WalletSighting {
   address: string;
-  network: string;
+  network: WalletNetwork;
   /** The extension could not be read this time. */
   failed: boolean;
 }
@@ -46,7 +56,7 @@ export interface WalletSighting {
  */
 export function sessionAfter(current: Session, seen: WalletSighting): Session {
   if (current.status !== 'connected' && current.status !== 'wrong-network') return current;
-  if (seen.failed || !seen.address || !seen.network) return current;
+  if (seen.failed || !seen.address || !seen.network.passphrase) return current;
   const next = sessionFor(seen.address, seen.network);
   return next.status === current.status &&
     next.address === current.address &&

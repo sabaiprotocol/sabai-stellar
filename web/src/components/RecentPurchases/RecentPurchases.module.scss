@@ -21,6 +21,12 @@
   color: var(--success-500);
 }
 
+.notice {
+  font-size: toRem(12);
+  color: var(--text-gray-500);
+  margin-bottom: toRem(8);
+}
+
 .list {
   display: grid;
   gap: toRem(6);

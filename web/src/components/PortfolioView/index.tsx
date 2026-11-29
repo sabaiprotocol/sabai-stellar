@@ -73,14 +73,37 @@ export function PortfolioView() {
     await runRewardsTx(rewardsCall('settle', { user: address }), 'settle');
   }, [address, runRewardsTx]);
 
+  const owned = shareBalance ?? 0n;
+
+  // Rendered whatever the wallet does next, and closed only by the user. A
+  // wallet that disconnects or changes network while a purchase or a sale is
+  // settling must not take the dialog down with it: the outcome would land in
+  // a component that no longer exists, and nobody would see it. Both returns
+  // below put this second, beside <main>, so React keeps the same instances
+  // when the page switches between them.
+  const modals = (
+    <>
+      {detailsOpen && <AssetDetailsModal onClose={() => setDetailsOpen(false)} />}
+      {buyOpen && <PurchaseModal onClose={() => setBuyOpen(false)} />}
+      {sell === 'choice' && (
+        <SellChoiceModal owned={owned} onPick={setSell} onClose={() => setSell('closed')} />
+      )}
+      {sell === 'buyback' && <SellModal owned={owned} onClose={() => setSell('closed')} />}
+      {sell === 'market' && <ListSharesModal owned={owned} onClose={() => setSell('closed')} />}
+    </>
+  );
+
   if (status !== 'connected' || !address) {
     return (
-      <main className={styles.layout}>
-        <ConnectCard
-          title='My portfolio'
-          text={`Connect your Freighter wallet to see your ${DEMO_ASSET.symbol} position, ownership share and balances.`}
-        />
-      </main>
+      <>
+        <main className={styles.layout}>
+          <ConnectCard
+            title='My portfolio'
+            text={`Connect your Freighter wallet to see your ${DEMO_ASSET.symbol} position, ownership share and balances.`}
+          />
+        </main>
+        {modals}
+      </>
     );
   }
 
@@ -89,7 +112,6 @@ export function PortfolioView() {
   const saleError = sale === null ? readFailure(saleQuery, 'the share price') : null;
 
   const escrowed = (myOrders ?? []).reduce((sum, o) => sum + o.remaining, 0n);
-  const owned = shareBalance ?? 0n;
   // Shares escrowed in open orders are still yours until someone buys them.
   const position = owned + escrowed;
   const pct = (Number((position * 10_000n) / TOTAL_SHARES) / 100).toFixed(2);
@@ -243,6 +265,7 @@ export function PortfolioView() {
               className={styles.claimButton}
               onClick={submitSettle}
               loading={rewardsTx.busy}
+              disabled={rewardsTx.unresolved}
             >
               {rewardsTx.label ?? `Start earning on ${notEarning.toString()} ${DEMO_ASSET.symbol}`}
             </Button>
@@ -252,7 +275,7 @@ export function PortfolioView() {
               className={styles.claimButton}
               onClick={submitClaim}
               loading={rewardsTx.busy}
-              disabled={claimable === 0n}
+              disabled={rewardsTx.unresolved || claimable === 0n}
             >
               {rewardsTx.label ?? `Claim ${rewards ? formatXlm(claimable) : '…'} XLM`}
             </Button>
@@ -276,7 +299,11 @@ export function PortfolioView() {
           {ordersError && <LoadError message={ordersError} onRetry={ordersQuery.refetch} />}
           {rewardsError && <LoadError message={rewardsError} onRetry={rewardsQuery.refetch} />}
           {saleError && <LoadError message={saleError} onRetry={saleQuery.refetch} />}
-          <TxFeedback state={rewardsTx.state} success={(call) => REWARDS_DONE[call]} />
+          <TxFeedback
+            state={rewardsTx.state}
+            onRecheck={rewardsTx.recheck}
+            success={(call) => REWARDS_DONE[call]}
+          />
         </div>
       </article>
     );
@@ -316,35 +343,30 @@ export function PortfolioView() {
   }
 
   return (
-    <main className={styles.layout}>
-      <div className={styles.tabs}>
-        <TabsNav
-          id='portfolio'
-          label='Portfolio sections'
-          tabs={TABS}
-          activeValue={tab}
-          onTabClick={setTab}
-        />
-      </div>
+    <>
+      <main className={styles.layout}>
+        <div className={styles.tabs}>
+          <TabsNav
+            id='portfolio'
+            label='Portfolio sections'
+            tabs={TABS}
+            activeValue={tab}
+            onTabClick={setTab}
+          />
+        </div>
 
-      <TabPanel id='portfolio' activeValue={tab}>
-        {tab === 'assets' ? renderAssets() : renderOrders()}
-      </TabPanel>
+        <TabPanel id='portfolio' activeValue={tab}>
+          {tab === 'assets' ? renderAssets() : renderOrders()}
+        </TabPanel>
 
-      <p className={styles.note}>
-        Wallet {shortAddress(address)} — full on-chain history on{' '}
-        <a href={`${EXPLORER}/account/${address}`} target='_blank' rel='noreferrer'>
-          stellar.expert ↗
-        </a>
-      </p>
-
-      {detailsOpen && <AssetDetailsModal onClose={() => setDetailsOpen(false)} />}
-      {buyOpen && <PurchaseModal onClose={() => setBuyOpen(false)} />}
-      {sell === 'choice' && (
-        <SellChoiceModal owned={owned} onPick={setSell} onClose={() => setSell('closed')} />
-      )}
-      {sell === 'buyback' && <SellModal owned={owned} onClose={() => setSell('closed')} />}
-      {sell === 'market' && <ListSharesModal owned={owned} onClose={() => setSell('closed')} />}
-    </main>
+        <p className={styles.note}>
+          Wallet {shortAddress(address)} — full on-chain history on{' '}
+          <a href={`${EXPLORER}/account/${address}`} target='_blank' rel='noreferrer'>
+            stellar.expert ↗
+          </a>
+        </p>
+      </main>
+      {modals}
+    </>
   );
 }

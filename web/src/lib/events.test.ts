@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activityOf,
   allFilters,
+  batchNotice,
   buyFilters,
   type ContractEvent,
   decodeContractEvent,
@@ -217,10 +218,44 @@ describe('decodeRawActivity', () => {
     expect(fromExchange.data).toEqual(['true']);
   });
 
-  it('prints actors and data fields', () => {
-    const raw = decodeRawActivity(orderSwap(BOB, ALICE, 7n, 4n, 480n, 470n));
+  it('prints actors and data fields, payments in XLM and counts as they are', () => {
+    const raw = decodeRawActivity(orderSwap(BOB, ALICE, 7n, 4n, 4_800_000_000n, 4_704_000_000n));
     expect(raw.actors).toEqual([BOB, ALICE]);
-    expect(raw.data).toEqual(['7', '4', '480', '470']);
+    // order id, shares, cost, payout
+    expect(raw.data).toEqual(['7', '4', '480 XLM', '470.4 XLM']);
+    expect(raw.inUnits).toBe(true);
+  });
+
+  it('prints the money in every event the three contracts publish as XLM', () => {
+    const printed = (e: rpc.Api.EventResponse) => decodeRawActivity(e).data;
+    expect(printed(buy(ALICE, 3n, 3_000_000_000n, 60_000_000n))).toEqual(['3', '300 XLM', '6 XLM']);
+    expect(printed(sell(ALICE, 2n, 1_900_000_000n))).toEqual(['2', '190 XLM']);
+    expect(printed(claim(ALICE, 5_500_000n))).toEqual(['0.55 XLM']);
+    expect(printed(orderAdded(ALICE, 9n, 10n, 1_200_000_000n))).toEqual(['9', '10', '120 XLM']);
+    expect(printed(orderClosed(ALICE, 9n, true))).toEqual(['9', 'true']);
+    expect(
+      printed(event(SALE, [sym('price_changed')], vec(i128(1_000_000_000n), i128(1_200_000_000n)))),
+    ).toEqual(['100 XLM', '120 XLM']);
+    expect(
+      printed(event(SALE, [sym('buyback_funded')], vec(addr(BOB), i128(5_000_000_000n)))),
+    ).toEqual([BOB, '500 XLM']);
+    expect(printed(event(SALE, [sym('shares_withdrawn'), addr(BOB)], i128(40n)))).toEqual(['40']);
+    expect(printed(event(REWARDS, [sym('deposit'), addr(BOB)], vec(i128(500_000_000n))))).toEqual([
+      '50 XLM',
+    ]);
+    expect(
+      printed(event(REWARDS, [sym('settled'), addr(BOB)], vec(i128(12n), i128(30_000_000n)))),
+    ).toEqual(['12', '3 XLM']);
+  });
+
+  it('prints an event it does not know as it came, and says so', () => {
+    const raw = decodeRawActivity(
+      event(SALE, [sym('something_new')], vec(i128(1_000_000_000n), i128(3n))),
+    );
+    expect(raw.data).toEqual(['1000000000', '3']);
+    expect(raw.inUnits).toBe(false);
+    // A name that happens to be an Object.prototype key is still unknown.
+    expect(decodeRawActivity(event(SALE, [sym('constructor')], vec(i128(1n)))).inUnits).toBe(false);
   });
 
   it('prints a hash as hex rather than as characters', () => {
@@ -235,6 +270,24 @@ describe('decodeRawActivity', () => {
     const raw = decodeRawActivity(event(SALE, [sym('ping')], xdr.ScVal.scvVoid()));
     expect(raw.data).toEqual([]);
     expect(raw.actors).toEqual([]);
+  });
+});
+
+describe('batchNotice', () => {
+  it('is null for a complete batch', () => {
+    expect(batchNotice({ truncated: false, undecoded: 0 })).toBeNull();
+  });
+
+  it('says what was left out, and how much', () => {
+    expect(batchNotice({ truncated: true, undecoded: 0 })).toBe(
+      'The oldest events in the window were left out to keep the read small.',
+    );
+    expect(batchNotice({ truncated: false, undecoded: 1 })).toBe(
+      '1 event could not be read and is not listed.',
+    );
+    expect(batchNotice({ truncated: true, undecoded: 3 })).toBe(
+      'The oldest events in the window were left out to keep the read small. 3 events could not be read and are not listed.',
+    );
   });
 });
 
