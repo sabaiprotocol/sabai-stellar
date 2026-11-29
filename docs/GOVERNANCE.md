@@ -65,6 +65,12 @@ hot signature and the expensive one costs two of three cold ones.
 A stolen operator key can stop this deployment. It cannot start it again, and it
 cannot take anything while it is stopped.
 
+![The operator console](screenshots/07-admin.webp)
+
+That is the whole of what the dApp's `/admin` page offers: the halt, the two
+market switches, a forced cancel, a rent deposit and the buyback top-up. There
+is no Resume button on it because a browser wallet holds one signature.
+
 ## What each entrypoint answers to
 
 | Contract | Admin only | Admin or operator |

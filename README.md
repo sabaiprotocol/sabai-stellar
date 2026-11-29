@@ -149,6 +149,13 @@ explorer. `npm run governance-drill` proves each of those on-chain, including
 that one signature out of three is refused and two are accepted.
 See **[docs/GOVERNANCE.md](docs/GOVERNANCE.md)**.
 
+![The operator console: the incident switch, the two markets, a rent deposit and the buyback top-up](docs/screenshots/07-admin.webp)
+
+The operator console at `/admin`, opened with the operator wallet. Everything
+on it is a switch the hot key is allowed to throw. What needs the 2-of-3 admin -
+lifting a halt, changing the price, withdrawing, confiscating, upgrading - is
+listed further down the same page as a command to run, not as a button.
+
 **The token points at the paperwork, and the paperwork exists.**
 `share_token.terms()` carries the issuing entity, the jurisdiction, a URI and the
 **sha256 of the anchored bundle**, so an agreement quietly edited after investors
@@ -505,7 +512,7 @@ packages/bindings/     generated typed clients, committed so the app builds with
 deployments/           testnet.json: addresses, wasm hashes, roles, configuration
 docs/                  architecture, fee measurement, KYC, governance, legal structure, hosting
   legal/                 the reference legal pack; 03-06 are what the ledger anchors
-  screenshots/           the six screens the README shows, plus the animated clip
+  screenshots/           the seven screens the README shows, plus the animated clip
 .github/workflows/     CI, advisories, daily check that deployed code equals published code
 ```
 
