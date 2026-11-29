@@ -5,10 +5,11 @@ import {
   SorobanDataBuilder,
   type Transaction,
   TransactionBuilder,
-  type xdr,
+  xdr,
 } from '@stellar/stellar-sdk';
+import type { ContractCall } from './calls';
 import { signTransaction } from './freighter';
-import { NETWORK_PASSPHRASE, RPC_URL } from './stellar';
+import { NETWORK_PASSPHRASE, rpcServer } from './stellar';
 
 /**
  * A contract call has three waits, and they are not the same wait.
@@ -27,10 +28,8 @@ export const TX_PHASE_LABEL: Record<TxPhase, string> = {
   settling: 'Settling on-chain…',
 };
 
-export interface InvokeArgs {
-  contractId: string;
-  method: string;
-  args: xdr.ScVal[];
+export interface InvokeOptions {
+  /** The account that pays for and authorizes the call. */
   publicKey: string;
   /** Called as the call moves between waits, for the button that started it. */
   onPhase?: (phase: TxPhase) => void;
@@ -78,6 +77,103 @@ export function assemblePadded(
   }).build();
 }
 
+/** Result codes a node can refuse a submission with, in words. */
+const REFUSED: Record<string, string> = {
+  txBadSeq:
+    'Another transaction from this wallet landed first, so this one was out of sequence. Try again.',
+  txInsufficientFee:
+    'The network is busy and the fee offered was too low to get in. Try again in a moment.',
+  txInsufficientBalance: 'This wallet does not hold enough XLM to cover the network fee.',
+  txNoAccount: 'This account does not exist on the network yet. Fund it first.',
+  txTooLate: 'The transaction expired before it reached the network. Try again.',
+  txBadAuth:
+    'The signature does not belong to this account. Check that Freighter is on the account shown here.',
+  txSorobanInvalid: 'The network rejected the resources this transaction declared. Try again.',
+};
+
+/**
+ * Why a node refused a transaction at submission.
+ *
+ * `sendTransaction` answers ERROR with the result the transaction would have
+ * had, and its code is the whole explanation: a stale sequence number and an
+ * underpriced fee call for different things from the user.
+ */
+export function refusalMessage(errorResult: xdr.TransactionResult | undefined): string {
+  const code = errorResult?.result().switch().name;
+  if (!code) return 'The network did not accept this transaction and gave no reason.';
+  return REFUSED[code] ?? `The network did not accept this transaction (${code}).`;
+}
+
+/** How an invocation can fail once included, in words. */
+const HOST_FAILURE: Record<string, string> = {
+  invokeHostFunctionTrapped:
+    'The contract rejected the call when it ran on-chain. Its state probably changed after the preview - reopen the form and try again.',
+  invokeHostFunctionResourceLimitExceeded:
+    'The call needed more resources on-chain than the preview reserved. Try again.',
+  invokeHostFunctionInsufficientRefundableFee:
+    'The fee reserved for this call turned out too small on-chain. Try again.',
+  invokeHostFunctionEntryArchived:
+    'Some contract data has expired and needs restoring before this call can go through.',
+};
+
+function contractCodeIn(value: xdr.ScVal): number | null {
+  switch (value.switch()) {
+    case xdr.ScValType.scvError(): {
+      const error = value.error();
+      return error.switch() === xdr.ScErrorType.sceContract() ? error.contractCode() : null;
+    }
+    case xdr.ScValType.scvVec(): {
+      let found: number | null = null;
+      for (const item of value.vec() ?? []) found = contractCodeIn(item) ?? found;
+      return found;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The contract error a failed transaction ended on, per its diagnostic events. */
+function contractCodeOf(events: xdr.DiagnosticEvent[]): number | null {
+  // The last one wins: an inner contract's error is logged before the caller
+  // that gives up because of it - or that catches it and fails differently.
+  let found: number | null = null;
+  for (const event of events) {
+    const body = event.event().body().v0();
+    for (const value of [...body.topics(), body.data()]) found = contractCodeIn(value) ?? found;
+  }
+  return found;
+}
+
+function hostFailureOf(result: xdr.TransactionResult): string | null {
+  const outcome = result.result();
+  if (outcome.switch() !== xdr.TransactionResultCode.txFailed()) return outcome.switch().name;
+  const operation = outcome.results()[0];
+  if (!operation || operation.switch() !== xdr.OperationResultCode.opInner()) {
+    return operation?.switch().name ?? null;
+  }
+  const tr = operation.tr();
+  return tr.switch() === xdr.OperationType.invokeHostFunction()
+    ? tr.invokeHostFunctionResult().switch().name
+    : null;
+}
+
+/**
+ * Why a transaction that was included still failed.
+ *
+ * A contract error is reported in the form the rest of the app already reads
+ * (`Error(Contract, #306)`), so `txErrorMessage` gives it the same sentence a
+ * failed simulation would have had.
+ */
+export function failureMessage(
+  failed: Pick<rpc.Api.GetFailedTransactionResponse, 'resultXdr' | 'diagnosticEventsXdr'>,
+): string {
+  const code = contractCodeOf(failed.diagnosticEventsXdr ?? []);
+  if (code !== null) return `Transaction failed on-chain: Error(Contract, #${code})`;
+  const reason = hostFailureOf(failed.resultXdr);
+  if (!reason) return 'Transaction failed on-chain.';
+  return HOST_FAILURE[reason] ?? `Transaction failed on-chain (${reason}).`;
+}
+
 /**
  * Single write path for every contract call the dApp signs with Freighter:
  * build -> simulate -> assemble -> PAD THE RESOURCE FEE -> sign -> send -> poll.
@@ -86,19 +182,20 @@ export function assemblePadded(
  * under what execution actually needs (state moves between simulate and
  * apply), and the transaction then fails on-chain with
  * INSUFFICIENT_REFUNDABLE_FEE. The unused part of the refundable fee is
- * returned, so +30% costs little in practice. The generated bindings do not pad - which is
- * why writes go through here and the bindings serve typed views only.
+ * returned, so +30% costs little in practice. The generated bindings do not
+ * pad - which is why writes go through here and the bindings serve typed
+ * views and the argument encoding (lib/calls).
  */
-export async function invokeContract(opts: InvokeArgs): Promise<string> {
+export async function invokeContract(call: ContractCall, opts: InvokeOptions): Promise<string> {
   opts.onPhase?.('preparing');
-  const server = new rpc.Server(RPC_URL);
+  const server = rpcServer();
   const account = await server.getAccount(opts.publicKey);
 
   const built = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: NETWORK_PASSPHRASE,
   })
-    .addOperation(new Contract(opts.contractId).call(opts.method, ...opts.args))
+    .addOperation(new Contract(call.contractId).call(call.method, ...call.args))
     .setTimeout(VALID_FOR_SECONDS)
     .build();
 
@@ -134,7 +231,7 @@ export async function invokeContract(opts: InvokeArgs): Promise<string> {
   // its hash would spin for two minutes and then report a failure that never
   // happened.
   if (sent.status === 'ERROR') {
-    throw new Error('Transaction was not accepted by the network');
+    throw new Error(refusalMessage(sent.errorResult));
   }
   if (sent.status === 'TRY_AGAIN_LATER') {
     throw new Error('The network is busy and did not queue this transaction. Try again.');
@@ -157,8 +254,8 @@ export async function invokeContract(opts: InvokeArgs): Promise<string> {
       `The network did not include this transaction in time. Nothing was charged; check ${sent.hash} before retrying.`,
     );
   }
-  if (confirmed.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(`Transaction ${confirmed.status.toLowerCase()} on-chain`);
+  if (confirmed.status === rpc.Api.GetTransactionStatus.FAILED) {
+    throw new Error(failureMessage(confirmed));
   }
   return sent.hash;
 }

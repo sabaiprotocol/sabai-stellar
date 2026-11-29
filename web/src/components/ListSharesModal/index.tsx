@@ -1,6 +1,5 @@
-﻿'use client';
+'use client';
 
-import { Address, nativeToScVal } from '@stellar/stellar-sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { ConsentCheck } from '@/components/ConsentCheck';
 import { Button } from '@/components/UI/Button';
@@ -8,6 +7,7 @@ import { Modal } from '@/components/UI/Modal';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { useTxAction } from '@/hooks/useTxAction';
+import { exchangeCall } from '@/lib/calls';
 import { formatXlm, stroopsToXlm, xlmToStroops } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER, type ExchangeConfig, fetchExchangeConfig } from '@/lib/stellar';
 import styles from './ListSharesModal.module.scss';
@@ -49,7 +49,7 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
     rateStroops !== null &&
     config !== null &&
     (rateStroops < config.minRateStroops || rateStroops > config.maxRateStroops);
-  const priceInvalid = rateStroops === null || rateStroops <= 0n || rateOutOfBand;
+  const priceInvalid = rateStroops === null || rateOutOfBand;
 
   const totalStroops = rateStroops !== null ? rateStroops * BigInt(amount) : null;
   const commissionStroops =
@@ -62,16 +62,7 @@ export function ListSharesModal({ owned, onListed, onClose }: Props) {
   const submitList = useCallback(async () => {
     if (status !== 'connected' || !address || rateStroops === null) return;
     const hash = await run(
-      {
-        contractId: DEPLOYMENT.contracts.exchange,
-        method: 'add_order',
-        args: [
-          Address.fromString(address).toScVal(),
-          nativeToScVal(BigInt(amount), { type: 'i128' }),
-          nativeToScVal(rateStroops, { type: 'i128' }),
-        ],
-        publicKey: address,
-      },
+      exchangeCall('add_order', { seller: address, amount: BigInt(amount), rate: rateStroops }),
       amount,
     );
     if (hash) onListed();

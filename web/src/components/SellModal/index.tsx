@@ -1,12 +1,12 @@
-﻿'use client';
+'use client';
 
-import { Address, nativeToScVal } from '@stellar/stellar-sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/UI/Button';
 import { Modal } from '@/components/UI/Modal';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { useTxAction } from '@/hooks/useTxAction';
+import { saleCall } from '@/lib/calls';
 import { buybackQuote, formatXlm } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER, fetchBuybackPool, type SaleState } from '@/lib/stellar';
 import styles from './SellModal.module.scss';
@@ -46,18 +46,9 @@ export function SellModal({ sale, owned, onSold, onClose }: Props) {
   const submitSell = useCallback(async () => {
     if (status !== 'connected' || !address || payoutStroops === null) return;
     const hash = await run(
-      {
-        contractId: DEPLOYMENT.contracts.assetSale,
-        method: 'sell',
-        args: [
-          Address.fromString(address).toScVal(),
-          nativeToScVal(BigInt(amount), { type: 'i128' }),
-          // The quote on the button, sent as the floor the contract enforces:
-          // a price cut before this lands aborts instead of paying less.
-          nativeToScVal(payoutStroops, { type: 'i128' }),
-        ],
-        publicKey: address,
-      },
+      // The quote on the button, sent as the floor the contract enforces:
+      // a price cut before this lands aborts instead of paying less.
+      saleCall('sell', { seller: address, amount: BigInt(amount), min_payout: payoutStroops }),
       amount,
     );
     if (hash) onSold();

@@ -1,6 +1,5 @@
-﻿'use client';
+'use client';
 
-import { Address, nativeToScVal } from '@stellar/stellar-sdk';
 import { useCallback, useState } from 'react';
 import { ConsentCheck } from '@/components/ConsentCheck';
 import { Button } from '@/components/UI/Button';
@@ -9,6 +8,7 @@ import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { BLOCKED_MESSAGE, useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
+import { saleCall } from '@/lib/calls';
 import { formatAmount, formatXlm } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER, FRIENDBOT_URL, type SaleState } from '@/lib/stellar';
 import styles from './PurchaseModal.module.scss';
@@ -55,18 +55,9 @@ export function PurchaseModal({ sale, onPurchased, onClose }: Props) {
   const submitBuy = useCallback(async () => {
     if (status !== 'connected' || !address || costStroops === null) return;
     const hash = await run(
-      {
-        contractId: DEPLOYMENT.contracts.assetSale,
-        method: 'buy',
-        args: [
-          Address.fromString(address).toScVal(),
-          nativeToScVal(BigInt(amount), { type: 'i128' }),
-          // The quote on the button, sent as the ceiling the contract enforces:
-          // a price raised before this lands aborts instead of charging more.
-          nativeToScVal(costStroops, { type: 'i128' }),
-        ],
-        publicKey: address,
-      },
+      // The quote on the button, sent as the ceiling the contract enforces:
+      // a price raised before this lands aborts instead of charging more.
+      saleCall('buy', { buyer: address, amount: BigInt(amount), max_cost: costStroops }),
       amount,
     );
     if (hash) onPurchased();

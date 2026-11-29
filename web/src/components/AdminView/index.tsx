@@ -1,12 +1,13 @@
 'use client';
 
-import { Address, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/UI/Button';
 import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
+import { useTxAction } from '@/hooks/useTxAction';
+import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from '@/lib/calls';
 import { fetchAllActivity, type RawActivity } from '@/lib/events';
-import { formatXlm, shortAddress, txErrorMessage, xlmToStroops } from '@/lib/format';
+import { formatXlm, shortAddress, xlmToStroops } from '@/lib/format';
 import {
   type AdminState,
   DEPLOYMENT,
@@ -14,14 +15,11 @@ import {
   fetchAdminState,
   hasConsoleAccess,
 } from '@/lib/stellar';
-import { invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
 import styles from './AdminView.module.scss';
 
 const ADMIN = DEPLOYMENT.accounts.admin;
 const OPERATOR = DEPLOYMENT.accounts.operator;
 const { quorum, signers } = DEPLOYMENT.governance;
-
-type Pending = { method: string; phase: TxPhase } | null;
 
 const CONTRACTS: { name: string; id: string }[] = [
   { name: 'Compliance registry', id: DEPLOYMENT.contracts.registry },
@@ -72,9 +70,8 @@ export function AdminView() {
   const { status, address, restoring, openConnectModal } = useWallet();
   const [state, setState] = useState<AdminState | null>(null);
   const [feed, setFeed] = useState<RawActivity[] | null>(null);
-  const [pending, setPending] = useState<Pending>(null);
-  const [result, setResult] = useState<{ method: string; hash: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** `meta` is the label of the action, so only its own button spins. */
+  const tx = useTxAction<string>();
 
   const [fundAmount, setFundAmount] = useState('');
   const [rewardAmount, setRewardAmount] = useState('');
@@ -96,30 +93,13 @@ export function AdminView() {
     if (isOperator || isAdminAccount) refresh();
   }, [isOperator, isAdminAccount, refresh]);
 
+  const runTx = tx.run;
   /** Every write goes through the same padded-fee path the rest of the app uses. */
   const run = useCallback(
-    async (label: string, contractId: string, method: string, args: xdr.ScVal[]) => {
-      if (!address) return;
-      setPending({ method: label, phase: 'preparing' });
-      setError(null);
-      setResult(null);
-      try {
-        const hash = await invokeContract({
-          contractId,
-          method,
-          args,
-          publicKey: address,
-          onPhase: (phase) => setPending({ method: label, phase }),
-        });
-        setResult({ method: label, hash });
-        refresh();
-      } catch (e) {
-        setError(txErrorMessage(e));
-      } finally {
-        setPending(null);
-      }
+    async (label: string, call: ContractCall) => {
+      if (await runTx(call, label)) refresh();
     },
-    [address, refresh],
+    [runTx, refresh],
   );
 
   if (status !== 'connected' || !address) {
@@ -157,9 +137,9 @@ export function AdminView() {
     );
   }
 
-  const busy = pending !== null;
+  const busy = tx.busy;
   /** Only the button that started the call spins; the rest just go disabled. */
-  const running = (label: string) => pending?.method === label;
+  const running = (label: string) => tx.state.step === 'signing' && tx.state.meta === label;
   const halted = state?.paused === true;
   // The roles come off the registry, not out of the deployment file this build
   // was compiled against. If they disagree, a role was rotated since and the
@@ -302,11 +282,7 @@ export function AdminView() {
                 type='button'
                 className={`${styles.button} ${styles.buttonGhost}`}
                 disabled={busy || !isOperator || halted}
-                onClick={() =>
-                  run('Halt deployment', DEPLOYMENT.contracts.registry, 'pause', [
-                    Address.fromString(address).toScVal(),
-                  ])
-                }
+                onClick={() => run('Halt deployment', registryCall('pause', { caller: address }))}
               >
                 {running('Halt deployment') && <Spinner />}
                 {halted ? 'Halted' : 'Halt'}
@@ -334,10 +310,7 @@ export function AdminView() {
                 className={styles.button}
                 disabled={busy || !isOperator || state?.sale.available === true}
                 onClick={() =>
-                  run('Open sale', DEPLOYMENT.contracts.assetSale, 'set_available', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(true),
-                  ])
+                  run('Open sale', saleCall('set_available', { caller: address, available: true }))
                 }
               >
                 {running('Open sale') && <Spinner />}
@@ -348,10 +321,10 @@ export function AdminView() {
                 className={`${styles.button} ${styles.buttonGhost}`}
                 disabled={busy || !isOperator || state?.sale.available === false}
                 onClick={() =>
-                  run('Close sale', DEPLOYMENT.contracts.assetSale, 'set_available', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(false),
-                  ])
+                  run(
+                    'Close sale',
+                    saleCall('set_available', { caller: address, available: false }),
+                  )
                 }
               >
                 {running('Close sale') && <Spinner />}
@@ -371,10 +344,10 @@ export function AdminView() {
                 className={styles.button}
                 disabled={busy || !isOperator || state?.exchange.available === true}
                 onClick={() =>
-                  run('Open exchange', DEPLOYMENT.contracts.exchange, 'set_available', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(true),
-                  ])
+                  run(
+                    'Open exchange',
+                    exchangeCall('set_available', { caller: address, available: true }),
+                  )
                 }
               >
                 {running('Open exchange') && <Spinner />}
@@ -385,10 +358,10 @@ export function AdminView() {
                 className={`${styles.button} ${styles.buttonGhost}`}
                 disabled={busy || !isOperator || state?.exchange.available === false}
                 onClick={() =>
-                  run('Pause exchange', DEPLOYMENT.contracts.exchange, 'set_available', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(false),
-                  ])
+                  run(
+                    'Pause exchange',
+                    exchangeCall('set_available', { caller: address, available: false }),
+                  )
                 }
               >
                 {running('Pause exchange') && <Spinner />}
@@ -418,10 +391,13 @@ export function AdminView() {
                 className={`${styles.button} ${styles.buttonGhost}`}
                 disabled={busy || !isOperator || !/^\d+$/.test(orderId.trim())}
                 onClick={() =>
-                  run('Force-cancel order', DEPLOYMENT.contracts.exchange, 'close_order_by', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(BigInt(orderId.trim()), { type: 'u64' }),
-                  ])
+                  run(
+                    'Force-cancel order',
+                    exchangeCall('close_order_by', {
+                      caller: address,
+                      order_id: BigInt(orderId.trim()),
+                    }),
+                  )
                 }
               >
                 {running('Force-cancel order') && <Spinner />}
@@ -462,10 +438,10 @@ export function AdminView() {
                 onClick={() => {
                   const stroops = xlmToStroops(rewardAmount);
                   if (stroops === null) return;
-                  run('Deposit rewards', DEPLOYMENT.contracts.rewards, 'deposit', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(stroops, { type: 'i128' }),
-                  ]);
+                  run(
+                    'Deposit rewards',
+                    rewardsCall('deposit', { from: address, amount: stroops }),
+                  );
                 }}
               >
                 {running('Deposit rewards') && <Spinner />}
@@ -500,10 +476,7 @@ export function AdminView() {
                 onClick={() => {
                   const stroops = xlmToStroops(fundAmount);
                   if (stroops === null) return;
-                  run('Fund buyback', DEPLOYMENT.contracts.assetSale, 'fund_buyback', [
-                    Address.fromString(address).toScVal(),
-                    nativeToScVal(stroops, { type: 'i128' }),
-                  ]);
+                  run('Fund buyback', saleCall('fund_buyback', { from: address, amount: stroops }));
                 }}
               >
                 {running('Fund buyback') && <Spinner />}
@@ -513,20 +486,20 @@ export function AdminView() {
           </div>
         </div>
 
-        {pending && (
+        {tx.state.step === 'signing' && (
           <p className={styles.actionText}>
-            {pending.method} — {TX_PHASE_LABEL[pending.phase]}
+            {tx.state.meta} — {tx.label}
           </p>
         )}
-        {result && (
+        {tx.state.step === 'done' && (
           <p className={styles.result}>
-            {result.method} confirmed —{' '}
-            <a href={`${EXPLORER}/tx/${result.hash}`} target='_blank' rel='noreferrer'>
+            {tx.state.meta} confirmed —{' '}
+            <a href={`${EXPLORER}/tx/${tx.state.hash}`} target='_blank' rel='noreferrer'>
               view transaction ↗
             </a>
           </p>
         )}
-        {error && <p className={styles.error}>{error}</p>}
+        {tx.state.step === 'error' && <p className={styles.error}>{tx.state.message}</p>}
       </section>
 
       <section className={styles.panel}>

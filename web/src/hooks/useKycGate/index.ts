@@ -1,10 +1,9 @@
 'use client';
 
-import { Address } from '@stellar/stellar-sdk';
 import { useCallback, useEffect, useState } from 'react';
-import { txErrorMessage } from '@/lib/format';
-import { DEPLOYMENT, fetchGateStatus, type GateStatus } from '@/lib/stellar';
-import { invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
+import { useTxAction } from '@/hooks/useTxAction';
+import { registryCall } from '@/lib/calls';
+import { fetchGateStatus, type GateStatus } from '@/lib/stellar';
 
 /** Why the registry is refusing this address, when it is. */
 export type BlockedReason = 'kyc' | 'frozen' | 'paused';
@@ -38,11 +37,7 @@ function reasonFor(status: GateStatus): BlockedReason | null {
 export function useKycGate(address: string | null) {
   /** null while the answer is still coming back from the chain. */
   const [status, setStatus] = useState<GateStatus | null>(null);
-  const [registering, setRegistering] = useState(false);
-  /** Which wait the registration is in, for the button that started it. */
-  const [phase, setPhase] = useState<TxPhase>('preparing');
-  /** null when the last attempt did not fail. */
-  const [error, setError] = useState<string | null>(null);
+  const tx = useTxAction();
 
   useEffect(() => {
     if (!address) return;
@@ -59,31 +54,18 @@ export function useKycGate(address: string | null) {
     };
   }, [address]);
 
+  const runTx = tx.run;
   const register = useCallback(async () => {
     if (!address) return;
-    setRegistering(true);
-    setPhase('preparing');
-    setError(null);
-    try {
-      await invokeContract({
-        contractId: DEPLOYMENT.contracts.registry,
-        method: 'register',
-        args: [Address.fromString(address).toScVal()],
-        publicKey: address,
-        onPhase: setPhase,
-      });
+    if (await runTx(registryCall('register', { user: address }))) {
       setStatus((s) => ({
         allowed: true,
         whitelisted: true,
         frozen: s?.frozen ?? false,
         paused: s?.paused ?? false,
       }));
-    } catch (e) {
-      setError(txErrorMessage(e));
-    } finally {
-      setRegistering(false);
     }
-  }, [address]);
+  }, [address, runTx]);
 
   return {
     /** null while unknown; otherwise whether the contracts will let this through. */
@@ -91,10 +73,11 @@ export function useKycGate(address: string | null) {
     /** Which of the three reasons applies, when it is blocked. */
     reason: status === null ? null : reasonFor(status),
     status,
-    registering,
+    registering: tx.busy,
     /** What the register button says while it works, or null when idle. */
-    registerLabel: registering ? TX_PHASE_LABEL[phase] : null,
-    error,
+    registerLabel: tx.label,
+    /** null when the last attempt did not fail. */
+    error: tx.state.step === 'error' ? tx.state.message : null,
     register,
   };
 }

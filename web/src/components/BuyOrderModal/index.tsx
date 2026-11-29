@@ -1,6 +1,5 @@
-﻿'use client';
+'use client';
 
-import { Address, nativeToScVal } from '@stellar/stellar-sdk';
 import { useCallback, useState } from 'react';
 import { ConsentCheck } from '@/components/ConsentCheck';
 import { Button } from '@/components/UI/Button';
@@ -9,8 +8,9 @@ import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { BLOCKED_MESSAGE, useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
+import { exchangeCall } from '@/lib/calls';
 import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, type Order } from '@/lib/stellar';
+import { EXPLORER, type Order } from '@/lib/stellar';
 import styles from './BuyOrderModal.module.scss';
 
 interface Props {
@@ -33,16 +33,7 @@ export function BuyOrderModal({ order, onBought, onClose }: Props) {
   const submitBuy = useCallback(async () => {
     if (status !== 'connected' || !address) return;
     const hash = await run(
-      {
-        contractId: DEPLOYMENT.contracts.exchange,
-        method: 'swap_order',
-        args: [
-          Address.fromString(address).toScVal(),
-          nativeToScVal(order.id, { type: 'u64' }),
-          nativeToScVal(BigInt(amount), { type: 'i128' }),
-        ],
-        publicKey: address,
-      },
+      exchangeCall('swap_order', { buyer: address, order_id: order.id, amount: BigInt(amount) }),
       amount,
     );
     if (hash) onBought();

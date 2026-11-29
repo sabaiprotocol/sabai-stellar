@@ -1,15 +1,14 @@
-﻿'use client';
+'use client';
 
-import { Address, nativeToScVal } from '@stellar/stellar-sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { BuyOrderModal } from '@/components/BuyOrderModal';
 import { Badge, DataTable, type TableRow } from '@/components/DataTable';
 import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { formatXlm, shortAddress, stroopsToXlm, txErrorMessage } from '@/lib/format';
-import { DEPLOYMENT, fetchOrders, type Order } from '@/lib/stellar';
-import { invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
+import { useCloseOrder } from '@/hooks/useCloseOrder';
+import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
+import { fetchOrders, type Order } from '@/lib/stellar';
 import styles from './OrderBook.module.scss';
 
 const REFRESH_MS = 30_000;
@@ -31,10 +30,6 @@ export function OrderBook({ reloadKey = 0, onChanged }: Props) {
   const { status, address, refreshBalances, openConnectModal } = useWallet();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [buying, setBuying] = useState<Order | null>(null);
-  const [cancelling, setCancelling] = useState<bigint | null>(null);
-  /** Which wait the cancellation in flight is in, for its own row. */
-  const [phase, setPhase] = useState<TxPhase>('preparing');
-  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     fetchOrders()
@@ -54,31 +49,7 @@ export function OrderBook({ reloadKey = 0, onChanged }: Props) {
     onChanged?.();
   }, [refresh, refreshBalances, onChanged]);
 
-  const cancelOrder = useCallback(
-    async (order: Order) => {
-      if (!address) return;
-      setCancelling(order.id);
-      setPhase('preparing');
-      setError(null);
-      try {
-        await invokeContract({
-          contractId: DEPLOYMENT.contracts.exchange,
-          method: 'close_order',
-          args: [Address.fromString(address).toScVal(), nativeToScVal(order.id, { type: 'u64' })],
-          publicKey: address,
-          onPhase: setPhase,
-        });
-        refresh();
-        refreshBalances();
-        onChanged?.();
-      } catch (e) {
-        setError(txErrorMessage(e));
-      } finally {
-        setCancelling(null);
-      }
-    },
-    [address, refresh, refreshBalances, onChanged],
-  );
+  const closing = useCloseOrder(onBought);
 
   if (orders === null) return null;
 
@@ -115,12 +86,12 @@ export function OrderBook({ reloadKey = 0, onChanged }: Props) {
             key='action'
             type='button'
             className={`${styles.action} ${styles.actionSecondary}`}
-            onClick={() => cancelOrder(o)}
-            disabled={cancelling !== null}
-            aria-busy={cancelling === o.id || undefined}
+            onClick={() => closing.close(o)}
+            disabled={closing.busy}
+            aria-busy={closing.closingId === o.id || undefined}
           >
-            {cancelling === o.id && <Spinner />}
-            {cancelling === o.id ? TX_PHASE_LABEL[phase] : 'Cancel'}
+            {closing.closingId === o.id && <Spinner />}
+            {closing.closingId === o.id ? closing.label : 'Cancel'}
           </button>
         ) : (
           <button
@@ -151,7 +122,7 @@ export function OrderBook({ reloadKey = 0, onChanged }: Props) {
         <DataTable headers={HEADERS} template={TEMPLATE} rows={rows} />
       )}
 
-      {error && <p className={styles.error}>{error}</p>}
+      {closing.failed && <p className={styles.error}>{closing.failed.message}</p>}
 
       {buying && (
         <BuyOrderModal order={buying} onBought={onBought} onClose={() => setBuying(null)} />

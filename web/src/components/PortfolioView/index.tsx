@@ -1,6 +1,5 @@
-﻿'use client';
+'use client';
 
-import { Address } from '@stellar/stellar-sdk';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { AssetDetailsModal } from '@/components/AssetDetailsModal';
@@ -15,7 +14,9 @@ import { TabsNav } from '@/components/TabsNav';
 import { Button } from '@/components/UI/Button';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { formatAmount, formatXlm, shortAddress, txErrorMessage } from '@/lib/format';
+import { useTxAction } from '@/hooks/useTxAction';
+import { rewardsCall } from '@/lib/calls';
+import { formatAmount, formatXlm, shortAddress } from '@/lib/format';
 import {
   DEPLOYMENT,
   EXPLORER,
@@ -26,7 +27,6 @@ import {
   type RewardsState,
   type SaleState,
 } from '@/lib/stellar';
-import { invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
 import styles from './PortfolioView.module.scss';
 
 const TOTAL_SHARES = BigInt(DEPLOYMENT.asset.totalShares);
@@ -51,11 +51,9 @@ export function PortfolioView() {
   /** 'choice' asks buyback vs market first, then routes to the real modal. */
   const [sell, setSell] = useState<'closed' | 'choice' | SellRoute>('closed');
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [claim, setClaim] = useState<'idle' | 'signing' | 'error'>('idle');
-  /** Which wait the call in flight is in. Both buttons share it - only one of
-   *  the two is on screen at a time. */
-  const [phase, setPhase] = useState<TxPhase>('preparing');
-  const [claimError, setClaimError] = useState<string | null>(null);
+  /** Claim and settle share one action - only one of the two buttons is on
+   *  screen at a time. */
+  const rewardsTx = useTxAction();
   const router = useRouter();
 
   const refreshSale = useCallback(() => {
@@ -91,50 +89,24 @@ export function PortfolioView() {
     refreshOrders();
   }, [refreshSale, refreshBalances, refreshRewards, refreshOrders]);
 
+  const runRewardsTx = rewardsTx.run;
+
   const submitClaim = useCallback(async () => {
     if (!address) return;
-    setClaim('signing');
-    setPhase('preparing');
-    setClaimError(null);
-    try {
-      await invokeContract({
-        contractId: DEPLOYMENT.contracts.rewards,
-        method: 'claim',
-        args: [Address.fromString(address).toScVal()],
-        publicKey: address,
-        onPhase: setPhase,
-      });
-      setClaim('idle');
+    const hash = await runRewardsTx(rewardsCall('claim', { user: address }));
+    if (hash) {
       refreshBalances();
       refreshRewards();
-    } catch (e) {
-      setClaim('error');
-      setClaimError(txErrorMessage(e));
     }
-  }, [address, refreshBalances, refreshRewards]);
+  }, [address, runRewardsTx, refreshBalances, refreshRewards]);
 
   /** Bring newly acquired shares onto the distributor's books so they start
    *  earning from the next round. Moves no money. */
   const submitSettle = useCallback(async () => {
     if (!address) return;
-    setClaim('signing');
-    setPhase('preparing');
-    setClaimError(null);
-    try {
-      await invokeContract({
-        contractId: DEPLOYMENT.contracts.rewards,
-        method: 'settle',
-        args: [Address.fromString(address).toScVal()],
-        publicKey: address,
-        onPhase: setPhase,
-      });
-      setClaim('idle');
-      refreshRewards();
-    } catch (e) {
-      setClaim('error');
-      setClaimError(txErrorMessage(e));
-    }
-  }, [address, refreshRewards]);
+    const hash = await runRewardsTx(rewardsCall('settle', { user: address }));
+    if (hash) refreshRewards();
+  }, [address, runRewardsTx, refreshRewards]);
 
   if (status !== 'connected' || !address) {
     return (
@@ -153,8 +125,6 @@ export function PortfolioView() {
     );
   }
 
-  // Hoisted render helpers below lose the narrowing from the guard above.
-  const wallet = address;
   const escrowed = (myOrders ?? []).reduce((sum, o) => sum + o.remaining, 0n);
   const owned = shareBalance ?? 0n;
   // Shares escrowed in open orders are still yours until someone buys them.
@@ -297,23 +267,19 @@ export function PortfolioView() {
               variant='gradient'
               className={styles.claimButton}
               onClick={submitSettle}
-              loading={claim === 'signing'}
+              loading={rewardsTx.busy}
             >
-              {claim === 'signing'
-                ? TX_PHASE_LABEL[phase]
-                : `Start earning on ${notEarning.toString()} ${DEMO_ASSET.symbol}`}
+              {rewardsTx.label ?? `Start earning on ${notEarning.toString()} ${DEMO_ASSET.symbol}`}
             </Button>
           ) : (
             <Button
               variant='gradient'
               className={styles.claimButton}
               onClick={submitClaim}
-              loading={claim === 'signing'}
+              loading={rewardsTx.busy}
               disabled={claimable === 0n}
             >
-              {claim === 'signing'
-                ? TX_PHASE_LABEL[phase]
-                : `Claim ${rewards ? formatXlm(claimable) : '…'} XLM`}
+              {rewardsTx.label ?? `Claim ${rewards ? formatXlm(claimable) : '…'} XLM`}
             </Button>
           )}
           {notEarning > 0n && (
@@ -334,7 +300,9 @@ export function PortfolioView() {
               fill the order and they start earning again after a settle.
             </p>
           )}
-          {claimError && <p className={styles.claimError}>{claimError}</p>}
+          {rewardsTx.state.step === 'error' && (
+            <p className={styles.claimError}>{rewardsTx.state.message}</p>
+          )}
         </div>
       </article>
     );
@@ -360,7 +328,6 @@ export function PortfolioView() {
 
     return (
       <MyOrders
-        address={wallet}
         orders={myOrders}
         onSellMore={() => setSell('market')}
         onOpenDetails={() => setDetailsOpen(true)}

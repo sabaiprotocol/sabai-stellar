@@ -1,18 +1,15 @@
-﻿'use client';
+'use client';
 
-import { Address, nativeToScVal } from '@stellar/stellar-sdk';
-import { useCallback, useState } from 'react';
 import { ImageGallery } from '@/components/ImageGallery';
 import { InfoGrid, type InfoGridItem } from '@/components/InfoGrid';
 import { Button } from '@/components/UI/Button';
 import { DEMO_ASSET } from '@/config/asset';
-import { formatXlm, stroopsToXlm, txErrorMessage } from '@/lib/format';
-import { DEPLOYMENT, type Order } from '@/lib/stellar';
-import { invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
+import { useCloseOrder } from '@/hooks/useCloseOrder';
+import { formatXlm, stroopsToXlm } from '@/lib/format';
+import type { Order } from '@/lib/stellar';
 import styles from './MyOrders.module.scss';
 
 interface Props {
-  address: string;
   /** The connected wallet's open orders (already filtered by the parent). */
   orders: Order[];
   /** Open the listing modal - the card's "Sell more" action. */
@@ -26,46 +23,8 @@ interface Props {
 }
 
 /** Open secondary-market orders as property cards, one per order. */
-export function MyOrders({
-  address,
-  orders,
-  onSellMore,
-  onOpenDetails,
-  canSellMore,
-  onChanged,
-}: Props) {
-  const [cancelling, setCancelling] = useState<bigint | null>(null);
-  /** Which wait the cancellation in flight is in, for its own button. */
-  const [phase, setPhase] = useState<TxPhase>('preparing');
-  /** Keyed by order id: one card failing must not paint an error on the rest. */
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  const closeOrder = useCallback(
-    async (order: Order) => {
-      const key = order.id.toString();
-      setCancelling(order.id);
-      setPhase('preparing');
-      setErrors((prev) => {
-        const { [key]: _dropped, ...rest } = prev;
-        return rest;
-      });
-      try {
-        await invokeContract({
-          contractId: DEPLOYMENT.contracts.exchange,
-          method: 'close_order',
-          args: [Address.fromString(address).toScVal(), nativeToScVal(order.id, { type: 'u64' })],
-          publicKey: address,
-          onPhase: setPhase,
-        });
-        onChanged();
-      } catch (e) {
-        setErrors((prev) => ({ ...prev, [key]: txErrorMessage(e) }));
-      } finally {
-        setCancelling(null);
-      }
-    },
-    [address, onChanged],
-  );
+export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore, onChanged }: Props) {
+  const closing = useCloseOrder(onChanged);
 
   return (
     <>
@@ -158,14 +117,14 @@ export function MyOrders({
               </Button>
               <Button
                 variant='red'
-                onClick={() => closeOrder(order)}
-                loading={cancelling === order.id}
-                disabled={cancelling !== null}
+                onClick={() => closing.close(order)}
+                loading={closing.closingId === order.id}
+                disabled={closing.busy}
               >
-                {cancelling === order.id ? TX_PHASE_LABEL[phase] : 'Close order'}
+                {closing.closingId === order.id ? closing.label : 'Close order'}
               </Button>
-              {errors[order.id.toString()] && (
-                <p className={styles.error}>{errors[order.id.toString()]}</p>
+              {closing.failed?.orderId === order.id && (
+                <p className={styles.error}>{closing.failed.message}</p>
               )}
             </div>
           </article>

@@ -122,6 +122,9 @@ export const CONTRACT_ERRORS: ContractErrors = {
 };
 
 const DECLINED = /declined|rejected|denied/i;
+/* Narrow on purpose: "insufficient" alone also names an underpriced fee and a
+   resource shortfall, neither of which a top-up fixes. */
+const NO_FUNDS = /not sufficient|insufficient balance|underfunded|enough XLM/i;
 const CONTRACT_CODE = /Error\(Contract, #(\d+)\)/;
 
 /**
@@ -143,7 +146,7 @@ export function txErrorMessage(error: unknown): string {
 
   if (DECLINED.test(raw)) return 'Signature request was declined in Freighter.';
 
-  if (/insufficient|balance/i.test(raw)) {
+  if (NO_FUNDS.test(raw)) {
     return 'Not enough testnet XLM to complete this transaction.';
   }
   return raw.length > 220 ? `${raw.slice(0, 220)}…` : raw;
