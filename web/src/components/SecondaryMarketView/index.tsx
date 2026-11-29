@@ -8,10 +8,12 @@ import { ListSharesModal } from '@/components/ListSharesModal';
 import { MarketOrderCard } from '@/components/MarketOrderCard';
 import { OrderBook } from '@/components/OrderBook';
 import { Button } from '@/components/UI/Button';
+import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
+import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { useExchangeConfig, useOrders, useSaleState } from '@/hooks/useChainData';
-import { stroopsToXlm } from '@/lib/format';
+import { readFailure, useExchangeConfig, useOrders, useSaleState } from '@/hooks/useChainData';
+import { formatBps, plural, stroopsToXlm } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './SecondaryMarketView.module.scss';
 
@@ -21,9 +23,11 @@ import styles from './SecondaryMarketView.module.scss';
  *  the card (they live in the portfolio's My orders tab). */
 export function SecondaryMarketView() {
   const { status, address, shareBalance, openConnectModal } = useWallet();
-  const config = useExchangeConfig().data ?? null;
-  /** null = loading. */
-  const orders = useOrders().data ?? null;
+  const configQuery = useExchangeConfig();
+  const config = configQuery.data ?? null;
+  const ordersQuery = useOrders();
+  /** null until the book is read - not the same as an empty one. */
+  const orders = ordersQuery.data ?? null;
   const [buying, setBuying] = useState<Order | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -37,11 +41,15 @@ export function SecondaryMarketView() {
     .filter((o) => o.seller !== address)
     .sort((a, b) => (a.rate === b.rate ? Number(a.id - b.id) : Number(a.rate - b.rate)));
   const mine = (orders ?? []).filter((o) => o.seller === address);
+  const ordersError = orders === null ? readFailure(ordersQuery, 'the order book') : null;
+  const configError = config === null ? readFailure(configQuery, 'the market rules') : null;
 
   return (
     <main className={styles.layout}>
       <div className={styles.items}>
-        {orders === null ? (
+        {ordersError ? (
+          <LoadError message={ordersError} onRetry={ordersQuery.refetch} />
+        ) : orders === null ? (
           <div className={styles.cardSkeleton} aria-hidden='true' />
         ) : others.length > 0 ? (
           <MarketOrderCard
@@ -53,12 +61,11 @@ export function SecondaryMarketView() {
             onOpenDetails={() => setDetailsOpen(true)}
           />
         ) : (
-          <div className={styles.emptyCard}>
-            <h2 className={styles.emptyTitle}>No open orders right now</h2>
-            <p className={styles.emptyText}>
+          <EmptyCard title='No open orders right now'>
+            <EmptyText>
               Nobody is reselling {DEMO_ASSET.symbol} at the moment. Buy from the primary sale, or
               list your own shares and become the first seller here.
-            </p>
+            </EmptyText>
             {connected && owned > 0n ? (
               <Button variant='gradient' onClick={() => setListOpen(true)}>
                 List shares for sale
@@ -68,13 +75,13 @@ export function SecondaryMarketView() {
                 Go to asset market
               </Button>
             )}
-          </div>
+          </EmptyCard>
         )}
       </div>
 
       {mine.length > 0 && (
         <p className={styles.mineNote}>
-          You have {mine.length} open order{mine.length === 1 ? '' : 's'} of your own — manage{' '}
+          You have {plural(mine.length, 'open order')} of your own — manage{' '}
           {mine.length === 1 ? 'it' : 'them'} in{' '}
           <button
             type='button'
@@ -94,7 +101,7 @@ export function SecondaryMarketView() {
           <div className={styles.stat}>
             <span className={styles.statLabel}>Platform commission</span>
             <span className={styles.statValue}>
-              {config ? `${config.commissionBps / 100}%` : '…'}
+              {config ? `${formatBps(config.commissionBps)}%` : '…'}
             </span>
           </div>
           <div className={styles.stat}>
@@ -112,6 +119,7 @@ export function SecondaryMarketView() {
             </span>
           </div>
         </div>
+        {configError && <LoadError message={configError} onRetry={configQuery.refetch} />}
         <p className={styles.rulesText}>
           Listed shares sit in on-chain escrow until someone buys them or the seller cancels. Buyers
           pay the seller directly, partial fills are allowed, and the commission is deducted in the

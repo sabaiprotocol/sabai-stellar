@@ -1,0 +1,32 @@
+.card {
+  /* Empty states center on the content area even when the page is a card grid. */
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: toRem(480);
+  margin: 0 auto;
+  background: var(--bg-secondary);
+  border-radius: toRem(16) toRem(16) toRem(24) toRem(24);
+  box-shadow: toRem(8) toRem(8) toRem(34) 0 var(--shadow-primary);
+  padding: toRem(32) toRem(24);
+  display: grid;
+  justify-items: center;
+  gap: toRem(12);
+  text-align: center;
+}
+
+.title {
+  font-size: toRem(18);
+  font-weight: 700;
+}
+
+.text {
+  font-size: toRem(14);
+  line-height: 1.55;
+  color: var(--text-gray-600);
+  max-width: toRem(420);
+
+  code {
+    font-size: toRem(12);
+    overflow-wrap: anywhere;
+  }
+}

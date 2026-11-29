@@ -3,6 +3,7 @@
 import { ImageGallery } from '@/components/ImageGallery';
 import { InfoGrid, type InfoGridItem } from '@/components/InfoGrid';
 import { Button } from '@/components/UI/Button';
+import { Notice } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
 import { formatXlm, stroopsToXlm } from '@/lib/format';
@@ -122,7 +123,7 @@ export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore }: Pro
                 {closing.closingId === order.id ? closing.label : 'Close order'}
               </Button>
               {closing.failed?.orderId === order.id && (
-                <p className={styles.error}>{closing.failed.message}</p>
+                <Notice tone='error'>{closing.failed.message}</Notice>
               )}
             </div>
           </article>

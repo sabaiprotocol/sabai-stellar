@@ -23,34 +23,6 @@
   grid-column: 1 / -1;
 }
 
-.emptyCard {
-  /* Empty states center on the content area; the cards grid stays left. */
-  grid-column: 1 / -1;
-  width: 100%;
-  max-width: toRem(480);
-  margin: 0 auto;
-  background: var(--bg-secondary);
-  border-radius: toRem(16) toRem(16) toRem(24) toRem(24);
-  box-shadow: toRem(8) toRem(8) toRem(34) 0 var(--shadow-primary);
-  padding: toRem(32) toRem(24);
-  display: grid;
-  justify-items: center;
-  gap: toRem(12);
-  text-align: center;
-}
-
-.emptyTitle {
-  font-size: toRem(18);
-  font-weight: 700;
-}
-
-.emptyText {
-  font-size: toRem(14);
-  line-height: 1.55;
-  color: var(--text-gray-600);
-  max-width: toRem(420);
-}
-
 /* Card shell — same language as AssetCard. */
 .item {
   display: grid;
@@ -154,14 +126,6 @@
 
 .claimButton {
   grid-column: 1 / -1;
-}
-
-.claimError {
-  grid-column: 1 / -1;
-  font-size: toRem(13);
-  line-height: 1.5;
-  color: var(--error-500);
-  overflow-wrap: anywhere;
 }
 
 .claimNote {

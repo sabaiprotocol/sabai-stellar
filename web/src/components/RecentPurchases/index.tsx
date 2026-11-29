@@ -1,33 +1,26 @@
 ﻿'use client';
 
-import { useEffect, useState } from 'react';
-import { fetchRecentBuys, type RecentBuy } from '@/lib/events';
+import { LoadError } from '@/components/UI/Notice';
+import { readFailure, useRecentBuys } from '@/hooks/useChainData';
 import { formatXlm, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './RecentPurchases.module.scss';
 
-const REFRESH_MS = 30_000;
-
 /** Live Buy events read straight from Soroban RPC - proof that every number
  *  on this page is on-chain, not a backend mock. */
 export function RecentPurchases() {
-  const [buys, setBuys] = useState<RecentBuy[] | null>(null);
+  const query = useRecentBuys();
+  const buys = query.data?.items ?? null;
+  const loadError = buys === null ? readFailure(query, 'recent purchases') : null;
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => {
-      fetchRecentBuys()
-        .then((b) => !cancelled && setBuys(b.items))
-        .catch(() => !cancelled && setBuys((prev) => prev ?? []));
-    };
-    load();
-    const id = setInterval(load, REFRESH_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
-
+  // A feed with nothing in it is left out; one that could not be read says so.
+  if (loadError) {
+    return (
+      <section className={styles.feed} aria-label='Recent on-chain purchases'>
+        <LoadError message={loadError} onRetry={query.refetch} />
+      </section>
+    );
+  }
   if (buys === null || buys.length === 0) return null;
 
   return (
@@ -37,7 +30,7 @@ export function RecentPurchases() {
       </h3>
       <ul className={styles.list}>
         {buys.map((b) => (
-          <li key={b.txHash} className={styles.row}>
+          <li key={b.id} className={styles.row}>
             <span className={styles.buyer} title={b.buyer}>
               {shortAddress(b.buyer)}
             </span>

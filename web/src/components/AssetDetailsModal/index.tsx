@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AllocationDonut } from '@/components/AllocationDonut';
 import { DetailGallery } from '@/components/DetailGallery';
 import { DocumentModal } from '@/components/DocumentModal';
@@ -8,11 +8,12 @@ import { DocumentsList } from '@/components/DocumentsList';
 import { TabPanel, TabsNav } from '@/components/TabsNav';
 import { Icon } from '@/components/UI/Icon';
 import { Modal } from '@/components/UI/Modal';
+import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { type DemoDocument, DOCUMENTS } from '@/config/documents';
-import { useSaleState } from '@/hooks/useChainData';
+import { readFailure, useSaleState, useTerms } from '@/hooks/useChainData';
 import { formatAmount, formatXlm } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, fetchTerms, type Terms } from '@/lib/stellar';
+import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
 import styles from './AssetDetailsModal.module.scss';
 
 interface Props {
@@ -59,24 +60,17 @@ const CONTRACTS: { name: string; id: string; wasm?: string }[] = [
 
 /** Asset overview: gallery, header, tabs, and a document reader on top. */
 export function AssetDetailsModal({ onClose }: Props) {
-  const sale = useSaleState().data ?? null;
+  const saleQuery = useSaleState();
+  const sale = saleQuery.data ?? null;
+  const saleError = sale === null ? readFailure(saleQuery, 'the sale') : null;
+  // The anchor is worth showing only if it is the live one, so it is read from
+  // the contract rather than taken from the deployment file. undefined while
+  // unknown; null when the issuer has published none.
+  const termsQuery = useTerms();
+  const terms = termsQuery.data;
+  const termsError = terms === undefined ? readFailure(termsQuery, 'the legal terms') : null;
   const [tab, setTab] = useState<TabValue>('description');
   const [doc, setDoc] = useState<DemoDocument | null>(null);
-  const [terms, setTerms] = useState<Terms | null>(null);
-
-  // The anchor is worth showing only if it is the live one, so it is read from
-  // the contract rather than taken from the deployment file. Nothing here can
-  // fail loudly: an unreachable RPC leaves the fields at "…" rather than
-  // breaking the tab around them.
-  useEffect(() => {
-    let live = true;
-    fetchTerms()
-      .then((t) => live && setTerms(t))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const totalShares = TOTAL_SHARES;
   const valuation = sale ? formatXlm(sale.priceStroops * totalShares) : null;
@@ -177,6 +171,7 @@ export function AssetDetailsModal({ onClose }: Props) {
                         <AllocationDonut total={totalShares} remaining={sale.remaining} />
                       </div>
                     )}
+                    {saleError && <LoadError message={saleError} onRetry={saleQuery.refetch} />}
                   </aside>
                 </div>
               )}
@@ -302,40 +297,49 @@ export function AssetDetailsModal({ onClose }: Props) {
                     <code className={styles.inline}>share_token.terms()</code>. Read live from the
                     contract, like everything else on this page:
                   </p>
-                  <dl className={styles.terms}>
-                    <div>
-                      <dt>Issuing entity</dt>
-                      <dd>{terms ? terms.issuer : '…'}</dd>
-                    </div>
-                    <div>
-                      <dt>Governing law</dt>
-                      <dd>{terms ? terms.jurisdiction : '…'}</dd>
-                    </div>
-                    <div>
-                      <dt>Real asset</dt>
-                      <dd>{terms ? (terms.is_real_asset ? 'yes' : 'no — demonstration') : '…'}</dd>
-                    </div>
-                    <div>
-                      <dt>Anchored bundle</dt>
-                      <dd>
-                        {terms ? (
-                          <a href={terms.uri} target='_blank' rel='noreferrer'>
-                            {terms.uri}
-                          </a>
-                        ) : (
-                          '…'
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>sha256</dt>
-                      <dd>
-                        <code className={styles.hash}>
-                          {terms ? terms.doc_hash.toString('hex') : '…'}
-                        </code>
-                      </dd>
-                    </div>
-                  </dl>
+                  {termsError && <LoadError message={termsError} onRetry={termsQuery.refetch} />}
+                  {terms === null ? (
+                    <p className={styles.sectionText}>
+                      The issuer has not published any terms on this token.
+                    </p>
+                  ) : (
+                    <dl className={styles.terms}>
+                      <div>
+                        <dt>Issuing entity</dt>
+                        <dd>{terms ? terms.issuer : '…'}</dd>
+                      </div>
+                      <div>
+                        <dt>Governing law</dt>
+                        <dd>{terms ? terms.jurisdiction : '…'}</dd>
+                      </div>
+                      <div>
+                        <dt>Real asset</dt>
+                        <dd>
+                          {terms ? (terms.is_real_asset ? 'yes' : 'no — demonstration') : '…'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Anchored bundle</dt>
+                        <dd>
+                          {terms ? (
+                            <a href={terms.uri} target='_blank' rel='noreferrer'>
+                              {terms.uri}
+                            </a>
+                          ) : (
+                            '…'
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>sha256</dt>
+                        <dd>
+                          <code className={styles.hash}>
+                            {terms ? terms.doc_hash.toString('hex') : '…'}
+                          </code>
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
                   <p className={styles.sectionText}>
                     The hash is what makes the pointer worth something. It is the sha256 of four
                     documents — the articles of organization, the operating agreement, the

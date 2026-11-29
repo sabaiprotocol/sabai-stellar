@@ -1,0 +1,9 @@
+.layout {
+  display: grid;
+  width: 100%;
+  @include adaptiveValue('padding-top', 32, 16);
+  @include adaptiveValue('padding-bottom', 60, 24);
+  padding-left: toRem(20);
+  padding-right: toRem(20);
+  height: fit-content;
+}

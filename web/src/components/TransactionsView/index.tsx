@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { ConnectCard } from '@/components/ConnectCard';
 import { Badge, DataTable, type TableRow, TxHash } from '@/components/DataTable';
 import { TabPanel, TabsNav } from '@/components/TabsNav';
-import { Button } from '@/components/UI/Button';
+import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { type ActivityRecord, fetchActivity } from '@/lib/events';
-import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
+import { readFailure, useActivity } from '@/hooks/useChainData';
+import type { ActivityRecord } from '@/lib/events';
+import { formatXlm, plural, shortAddress, stroopsToXlm } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './TransactionsView.module.scss';
 
@@ -206,38 +208,25 @@ function summaryFor(tab: TabValue, rows: ActivityRecord[]) {
 }
 
 export function TransactionsView() {
-  const { status, address, restoring, openConnectModal } = useWallet();
-  /** null = not loaded yet. */
-  const [records, setRecords] = useState<ActivityRecord[] | null>(null);
+  const { status, address } = useWallet();
+  // Keyed by address: another wallet's history is never shown under this one.
+  const activity = useActivity(address);
+  const batch = activity.data ?? null;
   const [tab, setTab] = useState<TabValue>('buy');
-
-  const load = useCallback(() => {
-    if (!address) return;
-    fetchActivity(address)
-      .then((batch) => setRecords(batch.items))
-      .catch(() => setRecords((prev) => prev ?? []));
-  }, [address]);
-
-  useEffect(load, [load]);
 
   if (status !== 'connected' || !address) {
     return (
       <main className={styles.layout}>
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>Transactions</h2>
-          <p className={styles.emptyText}>
-            Connect your Freighter wallet to read its on-chain activity straight from the Soroban
-            contracts.
-          </p>
-          <Button variant='gradient' onClick={openConnectModal} disabled={restoring}>
-            {restoring ? 'Restoring session…' : 'Connect wallet'}
-          </Button>
-        </div>
+        <ConnectCard
+          title='Transactions'
+          text='Connect your Freighter wallet to read its on-chain activity straight from the Soroban contracts.'
+        />
       </main>
     );
   }
 
-  const filtered = (records ?? []).filter((r) => tabOf(r) === tab);
+  const loadError = readFailure(activity, 'your transaction history');
+  const filtered = (batch?.items ?? []).filter((r) => tabOf(r) === tab);
   const { headers, template } = COLUMNS[tab];
 
   return (
@@ -263,19 +252,35 @@ export function TransactionsView() {
         />
 
         <TabPanel id='history' activeValue={tab}>
-          <div className={styles.summary}>
-            {summaryFor(tab, filtered).map((s) => (
-              <div key={s.label} className={styles.stat}>
-                <span className={styles.statLabel}>{s.label}</span>
-                <span className={styles.statValue}>{s.value}</span>
-              </div>
-            ))}
-          </div>
-
-          {records === null ? (
-            <div className={styles.empty}>
-              <p className={styles.emptyText}>Reading contract events from Soroban RPC…</p>
+          {/* No totals before there is a history to add up: zero is a claim. */}
+          {batch !== null && (
+            <div className={styles.summary}>
+              {summaryFor(tab, filtered).map((s) => (
+                <div key={s.label} className={styles.stat}>
+                  <span className={styles.statLabel}>{s.label}</span>
+                  <span className={styles.statValue}>{s.value}</span>
+                </div>
+              ))}
             </div>
+          )}
+
+          {loadError && <LoadError message={loadError} onRetry={activity.refetch} />}
+
+          {batch !== null && (batch.truncated || batch.undecoded > 0) && (
+            <p className={styles.syncNote}>
+              {batch.truncated &&
+                'The oldest events in the window were left out to keep the read small. '}
+              {batch.undecoded > 0 &&
+                `${plural(batch.undecoded, 'event')} could not be read and ${batch.undecoded === 1 ? 'is' : 'are'} not listed.`}
+            </p>
+          )}
+
+          {batch === null ? (
+            !loadError && (
+              <div className={styles.empty}>
+                <p className={styles.emptyText}>Reading contract events from Soroban RPC…</p>
+              </div>
+            )
           ) : filtered.length > 0 ? (
             <DataTable
               headers={headers}

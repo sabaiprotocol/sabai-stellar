@@ -6,15 +6,18 @@ import { ImageGallery } from '@/components/ImageGallery';
 import { PropertySpecs } from '@/components/PropertySpecs';
 import { PurchaseModal } from '@/components/PurchaseModal';
 import { Button } from '@/components/UI/Button';
+import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
-import { useSaleState } from '@/hooks/useChainData';
+import { readFailure, useSaleState } from '@/hooks/useChainData';
 import { formatXlm } from '@/lib/format';
 import styles from './AssetCard.module.scss';
 
 export function AssetCard() {
   const { status, openConnectModal } = useWallet();
-  const sale = useSaleState().data ?? null;
+  const saleQuery = useSaleState();
+  const sale = saleQuery.data ?? null;
+  const saleError = sale === null ? readFailure(saleQuery, 'the sale') : null;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
 
@@ -124,6 +127,8 @@ export function AssetCard() {
         <Button variant='secondary' onClick={() => setDetailsOpen(true)}>
           Asset overview
         </Button>
+        {/* Outside the clickable card body: a retry button cannot sit inside another button. */}
+        {saleError && <LoadError message={saleError} onRetry={saleQuery.refetch} />}
       </div>
 
       {detailsOpen && <AssetDetailsModal onClose={() => setDetailsOpen(false)} />}

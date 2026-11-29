@@ -1,20 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Button } from '@/components/UI/Button';
+import { useCallback, useState } from 'react';
+import { ConnectCard } from '@/components/ConnectCard';
+import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
+import { LoadError } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
+import { readFailure, useAdminFeed, useAdminState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from '@/lib/calls';
-import { fetchAllActivity, type RawActivity } from '@/lib/events';
 import { formatXlm, shortAddress, xlmToStroops } from '@/lib/format';
-import {
-  type AdminState,
-  DEPLOYMENT,
-  EXPLORER,
-  fetchAdminState,
-  hasConsoleAccess,
-} from '@/lib/stellar';
+import { DEPLOYMENT, EXPLORER, hasConsoleAccess } from '@/lib/stellar';
 import styles from './AdminView.module.scss';
 
 const ADMIN = DEPLOYMENT.accounts.admin;
@@ -67,9 +63,7 @@ const ADMIN_ONLY: { title: string; text: string; how: string }[] = [
 
 /** Operator console: the switches one hot key holds, and the state behind them. */
 export function AdminView() {
-  const { status, address, restoring, openConnectModal } = useWallet();
-  const [state, setState] = useState<AdminState | null>(null);
-  const [feed, setFeed] = useState<RawActivity[] | null>(null);
+  const { status, address } = useWallet();
   /** `meta` is the label of the action, so only its own button spins. */
   const tx = useTxAction<string>();
 
@@ -79,39 +73,25 @@ export function AdminView() {
 
   const isOperator = address === OPERATOR;
   const isAdminAccount = address === ADMIN;
-
-  const refresh = useCallback(() => {
-    fetchAdminState()
-      .then(setState)
-      .catch(() => {});
-    fetchAllActivity()
-      .then((batch) => setFeed(batch.items))
-      .catch(() => setFeed((prev) => prev ?? []));
-  }, []);
-
-  useEffect(() => {
-    if (isOperator || isAdminAccount) refresh();
-  }, [isOperator, isAdminAccount, refresh]);
+  // Read only for the two keys this page opens for.
+  const stateQuery = useAdminState(isOperator || isAdminAccount);
+  const state = stateQuery.data ?? null;
+  const feedQuery = useAdminFeed(isOperator || isAdminAccount);
+  const feed = feedQuery.data?.items ?? null;
 
   const runTx = tx.run;
   /** Every write goes through the same padded-fee path the rest of the app uses. */
   const run = useCallback(
     async (label: string, call: ContractCall) => {
-      if (await runTx(call, label)) refresh();
+      await runTx(call, label);
     },
-    [runTx, refresh],
+    [runTx],
   );
 
   if (status !== 'connected' || !address) {
     return (
       <main className={styles.layout}>
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>Admin</h2>
-          <p className={styles.emptyText}>Connect the operator wallet to manage the contracts.</p>
-          <Button variant='gradient' onClick={openConnectModal} disabled={restoring}>
-            {restoring ? 'Restoring session…' : 'Connect wallet'}
-          </Button>
-        </div>
+        <ConnectCard title='Admin' text='Connect the operator wallet to manage the contracts.' />
       </main>
     );
   }
@@ -119,20 +99,19 @@ export function AdminView() {
   if (!hasConsoleAccess(address)) {
     return (
       <main className={styles.layout}>
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>Not a role on this deployment</h2>
-          <p className={styles.emptyText}>
+        <EmptyCard title='Not a role on this deployment'>
+          <EmptyText>
             Two keys run this asset and neither is the one you connected. Every action on this page
             is enforced on-chain by <code>require_auth</code> against the contract&rsquo;s stored
             roles, so a different wallet cannot execute them even with the page open.
-          </p>
-          <p className={styles.emptyText}>
+          </EmptyText>
+          <EmptyText>
             Operator (this page): <code>{OPERATOR}</code>
-          </p>
-          <p className={styles.emptyText}>
+          </EmptyText>
+          <EmptyText>
             Admin, {quorum}-of-{signers} multisig: <code>{ADMIN}</code>
-          </p>
-        </div>
+          </EmptyText>
+        </EmptyCard>
       </main>
     );
   }
@@ -145,31 +124,33 @@ export function AdminView() {
   // was compiled against. If they disagree, a role was rotated since and the
   // buttons below would be aimed at the wrong key.
   const stale = state !== null && state.roles.operator !== OPERATOR;
+  const stateError = readFailure(stateQuery, 'the contract state');
+  const feedError = feed === null ? readFailure(feedQuery, 'the contract events') : null;
 
   return (
     <main className={styles.layout}>
       {stale && (
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>This build is out of date</h2>
-          <p className={styles.emptyText}>
+        <EmptyCard title='This build is out of date'>
+          <EmptyText>
             The registry names <code>{state.roles.operator}</code> as its operator, and this build
             was compiled against <code>{OPERATOR}</code>. Re-run <code>npm run deploy</code> or
             update <code>deployments/testnet.json</code>.
-          </p>
-        </div>
+          </EmptyText>
+        </EmptyCard>
       )}
 
       {isAdminAccount && (
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>This is the multisig account</h2>
-          <p className={styles.emptyText}>
+        <EmptyCard title='This is the multisig account'>
+          <EmptyText>
             You connected the admin account itself. Its master key carries weight 0 and its medium
             threshold is {quorum}, so Freighter can produce one of the {quorum} signatures every
             admin call needs and the network will refuse anything sent from here. The state below is
             live; the buttons are the operator&rsquo;s.
-          </p>
-        </div>
+          </EmptyText>
+        </EmptyCard>
       )}
+
+      {stateError && <LoadError message={stateError} onRetry={stateQuery.refetch} />}
 
       <div className={styles.stats}>
         <div className={styles.stat}>
@@ -529,7 +510,9 @@ export function AdminView() {
         <h3 className={styles.panelTitle}>
           All transactions <span className={styles.panelHint}>every contract event, ~24h</span>
         </h3>
-        {feed === null ? (
+        {feedError ? (
+          <LoadError message={feedError} onRetry={feedQuery.refetch} />
+        ) : feed === null ? (
           <p className={styles.actionText}>Reading contract events from Soroban RPC…</p>
         ) : feed.length === 0 ? (
           <p className={styles.actionText}>No contract activity in the last 24 hours.</p>

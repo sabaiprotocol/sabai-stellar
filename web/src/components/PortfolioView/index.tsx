@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { AssetDetailsModal } from '@/components/AssetDetailsModal';
+import { ConnectCard } from '@/components/ConnectCard';
 import { ImageGallery } from '@/components/ImageGallery';
 import { InfoGrid, type InfoGridItem } from '@/components/InfoGrid';
 import { ListSharesModal } from '@/components/ListSharesModal';
@@ -11,10 +12,13 @@ import { PurchaseModal } from '@/components/PurchaseModal';
 import { SellChoiceModal, type SellRoute } from '@/components/SellChoiceModal';
 import { SellModal } from '@/components/SellModal';
 import { TabPanel, TabsNav } from '@/components/TabsNav';
+import { TxFeedback } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
+import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
+import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
-import { useOrders, useRewards, useSaleState } from '@/hooks/useChainData';
+import { readFailure, useOrders, useRewards, useSaleState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { rewardsCall } from '@/lib/calls';
 import { formatAmount, formatXlm, shortAddress } from '@/lib/format';
@@ -27,56 +31,62 @@ const TABS: { label: string; value: TabValue }[] = [
   { label: 'My orders', value: 'orders' },
 ];
 
+/** What the two income calls did, in the words of the confirmation. */
+const REWARDS_DONE: Record<'claim' | 'settle', string> = {
+  claim: 'Income claimed — the XLM is in your wallet.',
+  settle: 'Your shares are on the distributor’s books and earn from the next round.',
+};
+
 /** The user's position as a property card, plus their open secondary-market
  *  orders on a second tab. */
 export function PortfolioView() {
-  const { status, address, restoring, shareBalance, openConnectModal } = useWallet();
+  const { status, address, shareBalance, balanceError, refreshBalances } = useWallet();
   const [tab, setTab] = useState<TabValue>('assets');
-  const sale = useSaleState().data ?? null;
-  // Keyed by address: another wallet starts from 'unknown', never from these.
-  const rewards = useRewards(address).data ?? null;
-  const book = useOrders().data;
-  /** null = loading; the wallet's open secondary-market orders (escrow). */
-  const myOrders = book ? book.filter((o) => o.seller === address) : null;
+  const saleQuery = useSaleState();
+  const sale = saleQuery.data ?? null;
+  // Keyed by address: another wallet starts from "unknown", never from these.
+  const rewardsQuery = useRewards(address);
+  const rewards = rewardsQuery.data ?? null;
+  const ordersQuery = useOrders();
+  /** null until the book is read; the wallet's open orders (escrow). */
+  const myOrders = ordersQuery.data?.filter((o) => o.seller === address) ?? null;
   const [buyOpen, setBuyOpen] = useState(false);
   /** 'choice' asks buyback vs market first, then routes to the real modal. */
   const [sell, setSell] = useState<'closed' | 'choice' | SellRoute>('closed');
   const [detailsOpen, setDetailsOpen] = useState(false);
   /** Claim and settle share one action - only one of the two buttons is on
    *  screen at a time. */
-  const rewardsTx = useTxAction();
+  const rewardsTx = useTxAction<'claim' | 'settle'>();
   const router = useRouter();
 
   const runRewardsTx = rewardsTx.run;
 
   const submitClaim = useCallback(async () => {
     if (!address) return;
-    await runRewardsTx(rewardsCall('claim', { user: address }));
+    await runRewardsTx(rewardsCall('claim', { user: address }), 'claim');
   }, [address, runRewardsTx]);
 
   /** Bring newly acquired shares onto the distributor's books so they start
    *  earning from the next round. Moves no money. */
   const submitSettle = useCallback(async () => {
     if (!address) return;
-    await runRewardsTx(rewardsCall('settle', { user: address }));
+    await runRewardsTx(rewardsCall('settle', { user: address }), 'settle');
   }, [address, runRewardsTx]);
 
   if (status !== 'connected' || !address) {
     return (
       <main className={styles.layout}>
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>My portfolio</h2>
-          <p className={styles.emptyText}>
-            Connect your Freighter wallet to see your {DEMO_ASSET.symbol} position, ownership share
-            and balances.
-          </p>
-          <Button variant='gradient' onClick={openConnectModal} disabled={restoring}>
-            {restoring ? 'Restoring session…' : 'Connect wallet'}
-          </Button>
-        </div>
+        <ConnectCard
+          title='My portfolio'
+          text={`Connect your Freighter wallet to see your ${DEMO_ASSET.symbol} position, ownership share and balances.`}
+        />
       </main>
     );
   }
+
+  const ordersError = myOrders === null ? readFailure(ordersQuery, 'the order book') : null;
+  const rewardsError = rewards === null ? readFailure(rewardsQuery, 'your income') : null;
+  const saleError = sale === null ? readFailure(saleQuery, 'the share price') : null;
 
   const escrowed = (myOrders ?? []).reduce((sum, o) => sum + o.remaining, 0n);
   const owned = shareBalance ?? 0n;
@@ -137,27 +147,40 @@ export function PortfolioView() {
     },
   ];
 
-  // Balances still loading, or a zero balance that might just mean
-  // "everything is listed" - hold a card-shaped skeleton, no flicker.
-  const loading = shareBalance === null || (shareBalance === 0n && myOrders === null);
+  const skeleton = <div className={styles.cardSkeleton} aria-hidden='true' />;
 
   function renderAssets() {
-    if (loading) return <div className={styles.cardSkeleton} aria-hidden='true' />;
+    // Whether there is a position at all is not known until the balance is,
+    // nor - for an empty wallet - until the book says nothing is listed. A
+    // failed read says so; a pending one holds a card-shaped skeleton.
+    if (shareBalance === null) {
+      return balanceError ? (
+        <LoadError message={balanceError} onRetry={refreshBalances} />
+      ) : (
+        skeleton
+      );
+    }
+    if (myOrders === null && owned === 0n) {
+      return ordersError ? (
+        <LoadError message={ordersError} onRetry={ordersQuery.refetch} />
+      ) : (
+        skeleton
+      );
+    }
 
     // The card appears only once the wallet actually holds shares (in the
     // wallet or escrowed) - before that the portfolio points to the market.
     if (position === 0n) {
       return (
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>No shares yet</h2>
-          <p className={styles.emptyText}>
+        <EmptyCard title='No shares yet'>
+          <EmptyText>
             You do not own any {DEMO_ASSET.symbol} shares. Buy your first fractional share on the
             asset market — it will appear here.
-          </p>
+          </EmptyText>
           <Button variant='gradient' onClick={() => router.push('/')}>
             Go to market
           </Button>
-        </div>
+        </EmptyCard>
       );
     }
 
@@ -253,29 +276,35 @@ export function PortfolioView() {
               fill the order and they start earning again after a settle.
             </p>
           )}
-          {rewardsTx.state.step === 'error' && (
-            <p className={styles.claimError}>{rewardsTx.state.message}</p>
-          )}
+          {ordersError && <LoadError message={ordersError} onRetry={ordersQuery.refetch} />}
+          {rewardsError && <LoadError message={rewardsError} onRetry={rewardsQuery.refetch} />}
+          {saleError && <LoadError message={saleError} onRetry={saleQuery.refetch} />}
+          <TxFeedback state={rewardsTx.state} success={(call) => REWARDS_DONE[call]} />
         </div>
       </article>
     );
   }
 
   function renderOrders() {
-    if (myOrders === null) return <div className={styles.cardSkeleton} aria-hidden='true' />;
+    if (myOrders === null) {
+      return ordersError ? (
+        <LoadError message={ordersError} onRetry={ordersQuery.refetch} />
+      ) : (
+        skeleton
+      );
+    }
 
     if (myOrders.length === 0) {
       return (
-        <div className={styles.emptyCard}>
-          <h2 className={styles.emptyTitle}>You currently have no open orders</h2>
-          <p className={styles.emptyText}>
+        <EmptyCard title='You currently have no open orders'>
+          <EmptyText>
             Nothing of yours is listed on the secondary market. List shares at your own price — they
             stay in on-chain escrow until a buyer takes them or you cancel.
-          </p>
+          </EmptyText>
           <Button variant='gradient' onClick={() => setSell('market')} disabled={owned === 0n}>
             List shares for sale
           </Button>
-        </div>
+        </EmptyCard>
       );
     }
 

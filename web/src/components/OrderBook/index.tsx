@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { BuyOrderModal } from '@/components/BuyOrderModal';
 import { Badge, DataTable, type TableRow } from '@/components/DataTable';
+import { LoadError, Notice } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
-import { useOrders } from '@/hooks/useChainData';
+import { readFailure, useOrders } from '@/hooks/useChainData';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
 import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
@@ -20,12 +21,16 @@ const TEMPLATE =
  *  your own get Cancel. */
 export function OrderBook() {
   const { status, address, openConnectModal } = useWallet();
-  const orders = useOrders().data ?? null;
+  const ordersQuery = useOrders();
+  const orders = ordersQuery.data ?? null;
   const [buying, setBuying] = useState<Order | null>(null);
 
   const closing = useCloseOrder();
 
+  // A book that never arrived is reported by the page above it; only a
+  // failed refresh, with an older book still on screen, is said here.
   if (orders === null) return null;
+  const refreshError = readFailure(ordersQuery, 'the order book');
 
   const rows: TableRow[] = orders.map((o) => {
     const own = address !== null && o.seller === address;
@@ -87,6 +92,8 @@ export function OrderBook() {
         Open orders <span className={styles.live}>● live from the exchange contract</span>
       </h3>
 
+      {refreshError && <LoadError message={refreshError} onRetry={ordersQuery.refetch} />}
+
       {orders.length === 0 ? (
         <p className={styles.empty}>
           No open orders right now. Any holder can list shares at their own price — the order shows
@@ -96,7 +103,7 @@ export function OrderBook() {
         <DataTable headers={HEADERS} template={TEMPLATE} rows={rows} />
       )}
 
-      {closing.failed && <p className={styles.error}>{closing.failed.message}</p>}
+      {closing.failed && <Notice tone='error'>{closing.failed.message}</Notice>}
 
       {buying && <BuyOrderModal order={buying} onClose={() => setBuying(null)} />}
     </section>
