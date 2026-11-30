@@ -595,7 +595,7 @@ below.
 
 | Person | Role at Sabai Ecoverse | Contribution |
 | --- | --- | --- |
-| Dmytro Kuts · [@dmytro-kuts](https://github.com/dmytro-kuts) | CTO | Author of every commit in this repository: the five Soroban contracts and the shared `sabai-access` and `sabai-interfaces` libraries, the 171 contract tests, the dApp and script tests, the deploy, drill and verification scripts, the generated TypeScript bindings, CI, the web dApp and the documentation |
+| Dmytro Kuts · [@dmytro-kuts](https://github.com/dmytro-kuts) | CTO | Author of every commit in this repository: the five Soroban contracts and the shared `sabai-access` and `sabai-interfaces` libraries, the 191 contract tests, the dApp and script tests, the deploy, drill and verification scripts, the generated TypeScript bindings, CI, the web dApp and the documentation |
 
 The proof of concept was developed before this repository was published and was
 added on 5 August 2026 as a single commit,
