@@ -26,28 +26,39 @@
 //! The balances are passed to `sync` rather than read back, because reading
 //! would call the token while it is still on the stack and the host forbids
 //! re-entering a contract. For the same reason the token is only *read* from
-//! `claim`, `settle` and the views, none of which the token ever calls.
+//! the constructor, `deposit`, `claim`, `settle` and the views, none of which
+//! the token ever calls.
 //!
-//! `deposit` refuses a round until the token names this contract as its hook,
-//! and the token's hook is set once. Together those mean every round ever
-//! taken was divided among positions the token was keeping in step.
+//! `deposit` refuses a round until the token names this contract as its hook.
+//! The token connects a hook once, only before it issues, and only to a
+//! distributor that names it back. Together those mean that on a deployment
+//! made from this code every round is divided among positions the token has
+//! kept in step since the first share existed.
 //!
 //! ## Positions from before the connection
 //!
-//! A deployment upgraded in place carries positions written when this
-//! contract only learned of a balance from `settle`. Accrual therefore counts
-//! `min(balance held, balance on record)`: for a position kept in step the two
-//! are equal, and for an older one the smaller figure can only under-count.
-//! `settle` remains, permissionless, to bring such an address up to date; for
+//! The testnet deployment is older than that rule. It was upgraded in place
+//! from v0.1, where this contract learned of a balance only when somebody
+//! called `settle`, and it took rounds in that state. Accrual therefore counts
+//! `min(balance held, balance on record)`, which caps a position at the shares
+//! actually held when it is next stamped.
+//!
+//! That cap is not a proof. It cannot tell whether the shares were held the
+//! whole time: under v0.1 an address could settle, send its shares away and
+//! receive them back, and still be counted for the rounds in between. So for
+//! rounds deposited before the connection, on a deployment upgraded from v0.1,
+//! a position can be over-counted, and `pool >= outstanding` is the figure to
+//! watch there. A deployment made from this code has no such positions.
+//! `settle` remains, permissionless, to bring an old address up to date; for
 //! any other address it changes nothing.
 //!
 //! ## Solvency
 //!
-//! `total_shares` bounds the supply: `share-token` is deployed with a cap
-//! equal to it and issues exactly once, so positions never add up to more than
-//! a round was divided by, and payouts cannot exceed deposits. `pool` and
-//! `outstanding` let anyone check the consequence of that on-chain instead of
-//! taking it on trust.
+//! `total_shares` is the token's supply cap, and the constructor refuses any
+//! other number. The token issues exactly once and never above that cap, so
+//! positions never add up to more than a round was divided by, and payouts
+//! cannot exceed deposits. `pool` and `outstanding` let anyone check the
+//! consequence of that on-chain instead of taking it on trust.
 #![no_std]
 
 mod errors;
@@ -63,6 +74,12 @@ use soroban_sdk::{
 
 /// Fixed-point scale for the accumulator (1e12 keeps i128 far from overflow
 /// at PoC magnitudes: deposits <= 1e12 minimal units * 1e12 / 1e3 shares ~ 1e21).
+///
+/// The ceiling is on lifetime deposits: `balance * acc` has to fit i128, which
+/// holds up to roughly 1.7e26 minimal units deposited in total. That is out of
+/// reach for a 7-decimal asset such as XLM or USDC on Stellar. A payment token
+/// with 18 decimals would reach it at about 170 million tokens, and would need
+/// a smaller scale.
 const SCALE: i128 = 1_000_000_000_000;
 
 /// A holder's position as of the last settle.
@@ -145,8 +162,9 @@ fn require_not_frozen(env: &Env, user: &Address) {
 ///
 /// `min` is the guard: only shares that were both on record and actually held
 /// count. For a position the token keeps in step the two are equal and this is
-/// the exact figure; for one it does not - an address from before the token
-/// was connected - it can only under-count.
+/// the exact figure. For an address from before the token was connected it is
+/// a cap on what is held now, not a record of what was held throughout - see
+/// the module notes.
 fn accrued(env: &Env, position: &Position, held: i128) -> i128 {
     let earning = held.min(position.balance);
     let acc: i128 = get(env, &DataKey::AccPerShare);
@@ -201,8 +219,9 @@ impl RewardsDistributor {
     /// Deploy-time initialization.
     ///
     /// * `total_shares` - the fixed share supply the pro-rata math divides by.
-    ///   `share-token` must be deployed with a supply cap equal to this, or
-    ///   the distributor can promise more than it holds.
+    ///   It has to equal the share token's supply cap, and the constructor
+    ///   asks the token: a smaller number would let the distributor promise
+    ///   more than it holds, so a mismatch fails the deployment.
     pub fn __constructor(
         env: Env,
         admin: Address,
@@ -213,6 +232,9 @@ impl RewardsDistributor {
     ) {
         if total_shares <= 0 {
             panic_with_error!(&env, Error::InvalidAmount);
+        }
+        if HookedTokenClient::new(&env, &share_token).max_supply() != total_shares {
+            panic_with_error!(&env, Error::SupplyMismatch);
         }
         access::init(&env, &admin);
         env.storage()
@@ -439,10 +461,6 @@ impl RewardsDistributor {
         get(&env, &DataKey::Registry)
     }
 
-    pub fn share_token(env: Env) -> Address {
-        get(&env, &DataKey::ShareToken)
-    }
-
     pub fn payment_token(env: Env) -> Address {
         get(&env, &DataKey::PaymentToken)
     }
@@ -473,6 +491,12 @@ impl BalanceHook for RewardsDistributor {
         share_token.require_auth();
         stamp(&env, &holder, before, after);
         access::extend_instance_ttl(&env);
+    }
+
+    /// The token whose holders this contract pays. Reads storage and calls
+    /// nothing, so the token can ask it while connecting the hook.
+    fn share_token(env: Env) -> Address {
+        get(&env, &DataKey::ShareToken)
     }
 }
 

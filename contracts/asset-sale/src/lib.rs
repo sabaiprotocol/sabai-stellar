@@ -318,10 +318,11 @@ impl AssetSale {
         events::PriceChanged { old, new: price }.publish(&env);
     }
 
-    /// Enable or disable new purchases. Admin or operator. Does not affect
-    /// `sell`: closing the sale must never trap a holder who wants out.
+    /// Disable new purchases: admin or operator. Enable them: admin only, so
+    /// a stolen hot key cannot re-open a sale the admin closed. Does not
+    /// affect `sell`: closing the sale must never trap a holder who wants out.
     pub fn set_available(env: Env, caller: Address, available: bool) {
-        access::require_manager(&env, &caller);
+        access::require_switch(&env, &caller, available);
         env.storage()
             .instance()
             .set(&DataKey::Available, &available);

@@ -53,6 +53,7 @@ struct Setup<'a> {
     payment: token::TokenClient<'a>,
     payment_admin: token::StellarAssetClient<'a>,
     registry: ComplianceRegistryClient<'a>,
+    rewards: RewardsDistributorClient<'a>,
     admin: Address,
     treasury: Address,
     fee_to: Address,
@@ -110,10 +111,25 @@ fn setup(env: &Env) -> Setup<'_> {
     // The sale contract holds inventory, so it must be an admitted participant
     // before anything can be minted to it.
     registry.set_participant(&sale_id, &true);
+
+    // The distributor is connected before the issuance, as the token requires
+    // and as the deployment does it.
+    let rewards_id = env.register(
+        RewardsDistributor,
+        (
+            admin.clone(),
+            share_id.clone(),
+            sac.address(),
+            registry_id.clone(),
+            SUPPLY,
+        ),
+    );
+    shares.set_rewards_hook(&rewards_id);
     shares.mint(&sale_id, &INVENTORY);
 
     Setup {
         env,
+        rewards: RewardsDistributorClient::new(env, &rewards_id),
         sale,
         shares,
         payment,
@@ -869,7 +885,11 @@ fn the_operator_can_close_the_sale_but_not_reprice_or_drain_it() {
 
     s.sale.set_available(&operator, &false);
     assert!(!s.sale.available());
-    s.sale.set_available(&operator, &true);
+    // Closing is the operator's. Re-opening is not: a stolen hot key must not
+    // be able to restart a sale the admin stopped.
+    assert_eq!(s.sale.try_set_available(&operator, &true), Err(code(901)));
+    assert!(!s.sale.available());
+    s.sale.set_available(&s.admin, &true);
     assert!(s.sale.available());
 
     // Each of the three below is admin-only, and the operator holds a real
@@ -937,22 +957,11 @@ fn set_available_names_the_caller_and_checks_it() {
 
 const ROUND: i128 = 1_000_000_000;
 
-/// Registers a real distributor and connects the token to it, the way a
-/// deployment does once and never undoes.
+/// The distributor the setup connected - once, before the issuance, the way a
+/// deployment does and never undoes - with a budget to deposit rounds from.
 fn with_rewards<'a>(s: &Setup<'a>) -> RewardsDistributorClient<'a> {
-    let rewards_id = s.env.register(
-        RewardsDistributor,
-        (
-            s.admin.clone(),
-            s.shares.address.clone(),
-            s.payment.address.clone(),
-            s.registry.address.clone(),
-            SUPPLY,
-        ),
-    );
-    s.shares.set_rewards_hook(&rewards_id);
     s.payment_admin.mint(&s.admin, &(10 * ROUND));
-    RewardsDistributorClient::new(s.env, &rewards_id)
+    RewardsDistributorClient::new(s.env, &s.rewards.address)
 }
 
 /// The call chain is sale -> token -> distributor, and it stops there: the
@@ -1011,8 +1020,6 @@ fn unsold_inventory_accrues_a_slice_nobody_can_claim() {
     let rewards = with_rewards(&s);
     s.sale.set_available(&s.admin, &true);
     let buyer = fund_buyer(&s, quoted(1));
-    // The first movement after the connection is what puts the inventory on
-    // the books.
     s.sale.buy(&buyer, &1, &quoted(1));
 
     rewards.deposit(&s.admin, &ROUND);
@@ -1021,4 +1028,36 @@ fn unsold_inventory_accrues_a_slice_nobody_can_claim() {
         rewards.claimable(&s.sale.address),
         ROUND * (INVENTORY - 1) / SUPPLY
     );
+}
+
+/// The KYC provider's freeze list is for investors. It cannot freeze the sale
+/// contract, which would stop every purchase and every buyback.
+#[test]
+fn the_kyc_provider_cannot_freeze_the_sale() {
+    let env = Env::default();
+    let s = setup(&env);
+    s.sale.set_available(&s.admin, &true);
+
+    assert_eq!(
+        s.registry.try_freeze(&s.kyc_provider, &s.sale.address),
+        Err(code(104))
+    );
+
+    let buyer = fund_buyer(&s, quoted(1));
+    s.sale.buy(&buyer, &1, &quoted(1));
+    assert_eq!(s.shares.balance(&buyer), 1);
+}
+
+/// Confiscation is for holders. Inventory is not the sale's own to lose: it
+/// leaves through `withdraw_shares`, never through `revoke_shares`.
+#[test]
+fn inventory_cannot_be_confiscated_from_the_sale() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    assert_eq!(
+        s.shares.try_revoke_shares(&s.sale.address, &1),
+        Err(code(214))
+    );
+    assert_eq!(s.sale.remaining(), INVENTORY);
 }

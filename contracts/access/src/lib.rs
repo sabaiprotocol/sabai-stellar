@@ -185,6 +185,19 @@ pub fn require_manager(env: &Env, caller: &Address) {
     caller.require_auth();
 }
 
+/// A switch the operator may turn off and only the admin may turn on.
+///
+/// The rule the registry's `pause` and `resume` follow, for the contracts
+/// that carry it as one entrypoint with a flag: stopping is the cheap
+/// direction to be wrong in, so it takes one hot signature, and starting again
+/// takes the admin.
+pub fn require_switch(env: &Env, caller: &Address, turning_on: bool) {
+    if turning_on && *caller != admin(env) {
+        panic_with_error!(env, AccessError::NotAuthorized);
+    }
+    require_manager(env, caller);
+}
+
 /// Point the operator role at a different key. Admin only.
 ///
 /// Rotating a hot key is a routine event - a laptop is replaced, someone

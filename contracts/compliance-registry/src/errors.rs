@@ -15,4 +15,8 @@ pub enum Error {
     NotAllowed = 102,
     /// A batch was empty or longer than `MAX_BATCH`.
     InvalidBatch = 103,
+    /// The address was admitted as a protocol contract. The freeze list is for
+    /// investors; halting the sale or the exchange is the admin's and the
+    /// operator's decision, through `pause`, not the KYC provider's.
+    ProtocolContract = 104,
 }

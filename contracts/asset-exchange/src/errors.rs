@@ -37,4 +37,6 @@ pub enum Error {
     BookFull = 412,
     /// This seller already has the most open orders one address may have.
     TooManyOrders = 413,
+    /// Nothing is being held for this address from a force-closed order.
+    NothingHeld = 414,
 }

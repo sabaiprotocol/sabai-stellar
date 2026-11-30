@@ -29,15 +29,32 @@ pub(crate) struct Setup<'a> {
     pub(crate) issuer: Address,
 }
 
+/// A deployment made in the order the token enforces: the distributor is
+/// connected first, the shares are issued second.
 pub(crate) fn setup(env: &Env) -> Setup<'_> {
-    let s = setup_unconnected(env);
-    s.shares.set_rewards_hook(&s.rewards.address);
-    s
+    build(env, true)
 }
 
-/// The deployment as it stands before the token is connected to the
-/// distributor: positions are only as fresh as the last `settle`.
+/// The testnet deployment as the v0.2.0 upgrade found it: shares issued and
+/// already in holders' hands, and no hook. Positions are only as fresh as the
+/// last `settle`. The token no longer lets a deployment get into this order;
+/// these tests keep it because one deployment is already in it.
 fn setup_unconnected(env: &Env) -> Setup<'_> {
+    build(env, false)
+}
+
+/// Connect an issued token the way the v0.2.0 upgrade did. `set_rewards_hook`
+/// refuses once shares exist, so the entry is written as that upgrade left it.
+fn connect_after_issuance(s: &Setup, hook: &Address) {
+    s.env.as_contract(&s.shares.address, || {
+        s.env
+            .storage()
+            .instance()
+            .set(&share_token::DataKey::RewardsHook, hook);
+    });
+}
+
+fn build(env: &Env, connect_first: bool) -> Setup<'_> {
     env.mock_all_auths();
     let admin = Address::generate(env);
     let issuer = Address::generate(env);
@@ -76,6 +93,9 @@ fn setup_unconnected(env: &Env) -> Setup<'_> {
     // The admin holds the reward budget in the payment token.
     payment_admin.mint(&admin, &(100 * ROUND));
 
+    if connect_first {
+        shares.set_rewards_hook(&rewards_id);
+    }
     registry.set_participant(&issuer, &true);
     shares.mint(&issuer, &TOTAL_SHARES);
 
@@ -666,7 +686,7 @@ fn no_round_is_taken_until_the_token_is_connected() {
     assert_eq!(s.rewards.try_deposit(&s.admin, &ROUND), Err(code(505)));
     assert_eq!(s.rewards.total_deposited(), 0);
 
-    s.shares.set_rewards_hook(&s.rewards.address);
+    connect_after_issuance(&s, &s.rewards.address);
     s.rewards.deposit(&s.admin, &ROUND);
     assert_eq!(s.rewards.total_deposited(), ROUND);
 }
@@ -686,17 +706,20 @@ fn no_round_is_taken_while_the_token_reports_elsewhere() {
             TOTAL_SHARES,
         ),
     );
-    s.shares.set_rewards_hook(&elsewhere);
+    connect_after_issuance(&s, &elsewhere);
 
     assert_eq!(s.rewards.try_deposit(&s.admin, &ROUND), Err(code(505)));
 }
 
 /// A deployment upgraded in place has positions written before the token was
-/// connected, some of them stale. `min` means such a position can only ever
-/// under-count: here the same round trip as above was started before the
-/// connection and finished after it, and still pays once.
+/// connected, some of them stale. `min` caps such a position at what is held
+/// when it is next stamped: here the same round trip as above was started
+/// before the connection and finished after it, and still pays once.
+///
+/// It is a cap, not a proof - it says nothing about rounds deposited while the
+/// shares were away under v0.1. See the module notes in `lib.rs`.
 #[test]
-fn a_position_from_before_the_connection_can_only_under_count() {
+fn a_position_from_before_the_connection_is_capped_at_what_is_held() {
     let env = Env::default();
     let s = setup_unconnected(&env);
     let a = holder(&s, 100);
@@ -708,7 +731,7 @@ fn a_position_from_before_the_connection_can_only_under_count() {
     s.rewards.settle(&b);
     assert_eq!(s.rewards.position(&a).balance, 100);
 
-    s.shares.set_rewards_hook(&s.rewards.address);
+    connect_after_issuance(&s, &s.rewards.address);
     s.rewards.deposit(&s.admin, &ROUND);
     s.rewards.claim(&b);
     s.shares.transfer(&b, &a, &100);
@@ -716,4 +739,104 @@ fn a_position_from_before_the_connection_can_only_under_count() {
     assert_eq!(s.payment.balance(&b), ROUND / 10);
     assert_eq!(s.rewards.claimable(&a), 0);
     assert_eq!(s.rewards.position(&a).balance, 100);
+}
+
+/// Every round is divided by `total_shares`. Given a number below the token's
+/// cap, the distributor would owe holders more than it was paid, so the
+/// constructor asks the token and refuses a figure that is not its cap.
+#[test]
+#[should_panic(expected = "#506")]
+fn constructor_rejects_a_total_below_the_tokens_cap() {
+    let env = Env::default();
+    let s = setup(&env);
+    register_with_total(&s, TOTAL_SHARES / 2);
+}
+
+/// Above the cap would only under-pay, but it is still not the token's
+/// number, and a distributor that disagrees with its token is misconfigured.
+#[test]
+#[should_panic(expected = "#506")]
+fn constructor_rejects_a_total_above_the_tokens_cap() {
+    let env = Env::default();
+    let s = setup(&env);
+    register_with_total(&s, TOTAL_SHARES + 1);
+}
+
+fn register_with_total(s: &Setup, total_shares: i128) {
+    s.env.register(
+        RewardsDistributor,
+        (
+            s.admin.clone(),
+            s.shares.address.clone(),
+            s.payment.address.clone(),
+            s.registry.address.clone(),
+            total_shares,
+        ),
+    );
+}
+
+/// The token asks a distributor which asset it was built for before it
+/// connects it, and this is the answer.
+#[test]
+fn the_distributor_names_its_token() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    assert_eq!(s.rewards.share_token(), s.shares.address);
+    assert_eq!(s.shares.rewards_hook(), Some(s.rewards.address.clone()));
+}
+
+/// The mint is seen like any other movement, because the hook was already
+/// there: the issuance is on the books before the first transfer.
+#[test]
+fn the_issuance_itself_is_on_the_books() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    assert_eq!(s.rewards.position(&s.issuer).balance, TOTAL_SHARES);
+    s.rewards.deposit(&s.admin, &ROUND);
+    assert_eq!(s.rewards.claimable(&s.issuer), ROUND);
+}
+
+/// Revoking withdraws the KYC decision; it does not take away income already
+/// earned. A holder who must not be paid is frozen, and that does stop the
+/// claim.
+#[test]
+fn a_revoked_holder_keeps_earned_income_and_a_frozen_one_waits() {
+    let env = Env::default();
+    let s = setup(&env);
+    let revoked = holder(&s, 100);
+    let frozen = holder(&s, 100);
+    s.rewards.deposit(&s.admin, &ROUND);
+
+    s.registry.revoke(&s.admin, &revoked);
+    s.registry.freeze(&s.admin, &frozen);
+
+    s.rewards.claim(&revoked);
+    assert_eq!(s.payment.balance(&revoked), ROUND / 10);
+    assert_eq!(s.rewards.try_claim(&frozen), Err(code(504)));
+
+    s.registry.unfreeze(&s.admin, &frozen);
+    s.rewards.claim(&frozen);
+    assert_eq!(s.payment.balance(&frozen), ROUND / 10);
+}
+
+/// The registry's own instance is kept alive by the question every transfer
+/// asks it. A month of daily trading with nobody admitted or revoked used to
+/// let it run down to archival.
+#[test]
+fn daily_use_keeps_the_registry_alive() {
+    use soroban_sdk::testutils::{storage::Instance as _, Ledger as _};
+    let env = Env::default();
+    let s = setup(&env);
+    let a = holder(&s, 100);
+    let day = sabai_access::DAY_IN_LEDGERS;
+
+    for _ in 0..45 {
+        env.ledger().with_mut(|li| li.sequence_number += day);
+        s.shares.transfer(&s.issuer, &a, &1);
+    }
+
+    let ttl = env.as_contract(&s.registry.address, || env.storage().instance().get_ttl());
+    assert!(ttl > 28 * day, "registry instance ttl ran down to {ttl}");
 }

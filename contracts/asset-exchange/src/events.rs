@@ -41,6 +41,27 @@ pub struct OrderClosed {
     pub by_admin: bool,
 }
 
+/// An order was force-closed while its seller could not receive shares, so
+/// the escrow was not returned. It is held for the seller, and nobody else,
+/// until they collect it with `withdraw_held`.
+#[contractevent(data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowHeld {
+    #[topic]
+    pub seller: Address,
+    pub order_id: u64,
+    pub amount: i128,
+}
+
+/// A seller collected the shares held for them from force-closed orders.
+#[contractevent(data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeldWithdrawn {
+    #[topic]
+    pub seller: Address,
+    pub amount: i128,
+}
+
 /// Trading enabled/disabled by the admin.
 #[contractevent(data_format = "single-value")]
 #[derive(Clone, Debug, Eq, PartialEq)]

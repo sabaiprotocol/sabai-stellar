@@ -34,6 +34,7 @@ struct Setup<'a> {
     payment: token::TokenClient<'a>,
     payment_admin: token::StellarAssetClient<'a>,
     registry: ComplianceRegistryClient<'a>,
+    rewards: RewardsDistributorClient<'a>,
     admin: Address,
     fee_to: Address,
     /// Holds the issuance and hands shares out. The token issues once, so
@@ -103,10 +104,25 @@ fn setup(env: &Env) -> Setup<'_> {
     registry.set_participant(&sale_id, &true);
     registry.set_participant(&exchange_id, &true);
     registry.set_participant(&issuer, &true);
+
+    // The distributor is connected before the issuance, as the token requires
+    // and as the deployment does it.
+    let rewards_id = env.register(
+        RewardsDistributor,
+        (
+            admin.clone(),
+            share_id.clone(),
+            sac.address(),
+            registry_id.clone(),
+            SUPPLY,
+        ),
+    );
+    shares.set_rewards_hook(&rewards_id);
     shares.mint(&issuer, &SUPPLY);
 
     Setup {
         env,
+        rewards: RewardsDistributorClient::new(env, &rewards_id),
         exchange,
         shares,
         payment,
@@ -241,7 +257,7 @@ fn revoking_a_seller_stops_them_listing() {
 /// Revoking someone mid-listing freezes the escrow in both directions.
 ///
 /// The refund is a transfer INTO their address and the token checks that side,
-/// so neither cancel path works. The fill is blocked by the exchange itself:
+/// so the seller cannot cancel. The fill is blocked by the exchange itself:
 /// without that check nothing in the stack would ever consult the registry
 /// about the seller, and a revoked holder could liquidate the whole position
 /// and be paid for it through a plain SAC transfer.
@@ -256,12 +272,8 @@ fn revoking_a_seller_freezes_the_escrow_until_they_are_admitted_again() {
 
     s.registry.revoke(&provider, &seller);
 
-    // Nobody can take the escrow out, and nobody can buy it either.
+    // The seller cannot take the escrow out, and nobody can buy it either.
     assert_eq!(s.exchange.try_close_order(&seller, &order), Err(code(205)));
-    assert_eq!(
-        s.exchange.try_close_order_by(&s.admin, &order),
-        Err(code(205))
-    );
     assert_eq!(
         s.exchange.try_swap_order(&buyer, &order, &1),
         Err(code(411))
@@ -710,6 +722,180 @@ fn the_operator_can_halt_trading_and_force_cancel_an_order() {
     assert!(!s.exchange.available());
 }
 
+/// Stopping is the operator's; starting again is the admin's. A stolen hot key
+/// can close the market and cannot re-open one the admin closed.
+#[test]
+fn the_operator_cannot_reopen_trading() {
+    let env = Env::default();
+    let s = setup(&env);
+    let operator = Address::generate(&env);
+    s.exchange.set_operator(&operator);
+    s.exchange.set_available(&s.admin, &false);
+
+    assert_eq!(
+        s.exchange.try_set_available(&operator, &true),
+        Err(code(901))
+    );
+    assert!(!s.exchange.available());
+
+    s.exchange.set_available(&s.admin, &true);
+    assert!(s.exchange.available());
+}
+
+// ---------------------------------------------------------------------------
+// A seller who lost eligibility does not keep their place in the book
+// ---------------------------------------------------------------------------
+
+/// The manager can always take an order off the book. If the seller may not
+/// receive shares, the escrow is held in their name instead of returned, and
+/// it is theirs to collect once they are eligible again.
+#[test]
+fn a_forced_close_holds_the_escrow_of_a_seller_who_cannot_receive_it() {
+    let env = Env::default();
+    let s = setup(&env);
+    let seller = actor(&s, 10, 0);
+    let order = s.exchange.add_order(&seller, &4, &PRICE);
+    let provider = s.registry.kyc_provider();
+    s.registry.revoke(&provider, &seller);
+
+    s.exchange.close_order_by(&s.admin, &order);
+
+    // Off the book, slot returned, and not one share has moved.
+    assert!(s.exchange.order(&order).is_none());
+    assert_eq!(s.exchange.orders().len(), 0);
+    assert_eq!(s.exchange.open_orders(&seller), 0);
+    assert_eq!(s.exchange.held(&seller), 4);
+    assert_eq!(s.shares.balance(&seller), 6);
+    assert_eq!(s.shares.balance(&s.exchange.address), 4);
+
+    // Still revoked: the token refuses to deliver, and the claim stays intact.
+    assert_eq!(s.exchange.try_withdraw_held(&seller), Err(code(205)));
+    assert_eq!(s.exchange.held(&seller), 4);
+
+    s.registry.register_verified(&provider, &seller);
+    s.exchange.withdraw_held(&seller);
+    assert_eq!(s.shares.balance(&seller), 10);
+    assert_eq!(s.shares.balance(&s.exchange.address), 0);
+    assert_eq!(s.exchange.held(&seller), 0);
+    assert_eq!(s.exchange.try_withdraw_held(&seller), Err(code(414)));
+}
+
+/// Several force-closed orders add up, and the same holds for a frozen seller
+/// and for a halted deployment: whenever the registry would refuse the
+/// refund, the order goes and the shares wait.
+#[test]
+fn held_escrow_adds_up_across_orders_and_reasons() {
+    let env = Env::default();
+    let s = setup(&env);
+    let seller = actor(&s, 10, 0);
+    let first = s.exchange.add_order(&seller, &2, &PRICE);
+    let second = s.exchange.add_order(&seller, &3, &PRICE);
+    let third = s.exchange.add_order(&seller, &1, &PRICE);
+    let provider = s.registry.kyc_provider();
+
+    s.registry.freeze(&provider, &seller);
+    s.exchange.close_order_by(&s.admin, &first);
+    s.exchange.close_order_by(&s.admin, &second);
+    s.registry.unfreeze(&provider, &seller);
+
+    s.registry.pause(&s.admin);
+    s.exchange.close_order_by(&s.admin, &third);
+    assert_eq!(s.exchange.held(&seller), 6);
+    assert_eq!(s.exchange.try_withdraw_held(&seller), Err(code(205)));
+    s.registry.resume();
+
+    s.exchange.withdraw_held(&seller);
+    assert_eq!(s.shares.balance(&seller), 10);
+}
+
+/// Held shares go to their seller and to nobody else: the call is the
+/// seller's own, and a stranger has nothing to collect.
+#[test]
+fn held_escrow_can_only_be_collected_by_its_seller() {
+    let env = Env::default();
+    let s = setup(&env);
+    let seller = actor(&s, 5, 0);
+    let stranger = actor(&s, 0, 0);
+    let order = s.exchange.add_order(&seller, &5, &PRICE);
+    let provider = s.registry.kyc_provider();
+    s.registry.revoke(&provider, &seller);
+    s.exchange.close_order_by(&s.admin, &order);
+    s.registry.register_verified(&provider, &seller);
+
+    assert_eq!(s.exchange.try_withdraw_held(&stranger), Err(code(414)));
+    let unsigned = s
+        .exchange
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &s.exchange.address,
+                fn_name: "withdraw_held",
+                args: (seller.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_withdraw_held(&seller);
+    assert!(unsigned.is_err());
+    assert_eq!(s.exchange.held(&seller), 5);
+}
+
+/// The denial of service this closes: sellers who lose eligibility used to
+/// keep their slots for good, and seven of them filled the book. Now the
+/// manager clears the book whatever the sellers' standing.
+#[test]
+fn ineligible_sellers_cannot_keep_the_book_full() {
+    let env = Env::default();
+    let s = setup(&env);
+    let capacity = s.exchange.max_open_orders();
+    let per_seller = s.exchange.max_orders_per_seller();
+    let provider = s.registry.kyc_provider();
+
+    let mut sellers = soroban_sdk::Vec::<Address>::new(&env);
+    let mut placed = 0;
+    while placed < capacity {
+        let seller = actor(&s, per_seller as i128, 0);
+        for _ in 0..per_seller.min(capacity - placed) {
+            s.exchange.add_order(&seller, &1, &MAX_RATE);
+            placed += 1;
+        }
+        sellers.push_back(seller);
+    }
+    for seller in sellers.iter() {
+        s.registry.revoke(&provider, &seller);
+    }
+    let late = actor(&s, 1, 0);
+    assert_eq!(s.exchange.try_add_order(&late, &1, &PRICE), Err(code(412)));
+
+    for order in s.exchange.orders().iter() {
+        s.exchange.close_order_by(&s.admin, &order.id);
+    }
+
+    assert_eq!(s.exchange.orders().len(), 0);
+    s.exchange.add_order(&late, &1, &PRICE);
+    // Every revoked seller's shares are still theirs.
+    let held: i128 = sellers.iter().map(|a| s.exchange.held(&a)).sum();
+    assert_eq!(held, capacity as i128);
+}
+
+/// The KYC provider's freeze list is for investors. It cannot freeze this
+/// contract, which would lock every seller's escrow at once.
+#[test]
+fn the_kyc_provider_cannot_freeze_the_exchange() {
+    let env = Env::default();
+    let s = setup(&env);
+    let seller = actor(&s, 5, 0);
+    let order = s.exchange.add_order(&seller, &2, &PRICE);
+    let provider = s.registry.kyc_provider();
+
+    assert_eq!(
+        s.registry.try_freeze(&provider, &s.exchange.address),
+        Err(code(104))
+    );
+
+    s.exchange.close_order(&seller, &order);
+    assert_eq!(s.shares.balance(&seller), 5);
+}
+
 /// And a stranger holds neither role, whatever they pass as the caller.
 #[test]
 fn a_stranger_cannot_halt_trading() {
@@ -730,21 +916,11 @@ fn a_stranger_cannot_halt_trading() {
 
 const ROUND: i128 = 1_000_000_000;
 
-/// Registers a real distributor and connects the token to it.
+/// The distributor the setup connected, with a budget for the admin to
+/// deposit rounds from.
 fn with_rewards<'a>(s: &Setup<'a>) -> RewardsDistributorClient<'a> {
-    let rewards_id = s.env.register(
-        RewardsDistributor,
-        (
-            s.admin.clone(),
-            s.shares.address.clone(),
-            s.payment.address.clone(),
-            s.registry.address.clone(),
-            SUPPLY,
-        ),
-    );
-    s.shares.set_rewards_hook(&rewards_id);
     s.payment_admin.mint(&s.admin, &(10 * ROUND));
-    RewardsDistributorClient::new(s.env, &rewards_id)
+    RewardsDistributorClient::new(s.env, &s.rewards.address)
 }
 
 /// exchange -> token -> distributor, the same one-way chain the primary sale

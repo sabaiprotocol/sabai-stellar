@@ -16,8 +16,8 @@ pub enum Error {
     /// One side of the transfer is not cleared to hold shares.
     NotAllowed = 205,
     /// A balance or the total supply would exceed i128. Unreachable at any
-    /// real supply, checked because release-mode Rust wraps instead of
-    /// trapping.
+    /// real supply; checked so the failure carries this code rather than a
+    /// bare trap.
     Overflow = 206,
     /// The mint would push the total supply past the cap fixed at deployment.
     SupplyCapExceeded = 207,
@@ -29,4 +29,14 @@ pub enum Error {
     IncompleteTerms = 210,
     /// The rewards hook is connected once and cannot be changed afterwards.
     RewardsHookAlreadySet = 211,
+    /// The address offered as the rewards hook is not a distributor built for
+    /// this token: it did not answer `share_token` with this contract.
+    InvalidRewardsHook = 212,
+    /// The rewards hook has to be connected before the shares are issued, so
+    /// that no share ever moves without the distributor seeing it.
+    HookAfterIssuance = 213,
+    /// `revoke_shares` was pointed at the treasury or at a protocol contract.
+    /// Shares in a sale's inventory or an exchange's escrow are not that
+    /// contract's own to confiscate.
+    NotRevocable = 214,
 }

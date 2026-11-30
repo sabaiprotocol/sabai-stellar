@@ -679,3 +679,42 @@ fn being_checked_keeps_an_admission_alive() {
     assert!(s.registry.allowed(&investor));
     assert_eq!(ttl(), PERSISTENT_TTL);
 }
+
+/// The freeze list is the provider's tool for investors. A protocol contract
+/// is not on it: freezing the sale or the exchange would halt the deployment,
+/// and that decision is the admin's and the operator's.
+#[test]
+fn the_provider_cannot_freeze_a_protocol_contract() {
+    let env = Env::default();
+    let s = setup(&env);
+    let contract = Address::generate(&env);
+    s.registry.set_participant(&contract, &true);
+
+    assert_eq!(
+        s.registry.try_freeze(&s.provider, &contract),
+        Err(code(104))
+    );
+    assert!(!s.registry.frozen(&contract));
+    assert!(s.registry.allowed(&contract));
+}
+
+/// An address frozen first and admitted as a participant second would be the
+/// one participant only the provider could release. Admitting it lifts the
+/// freeze, so the admin's decision is the whole of it.
+#[test]
+fn admitting_a_participant_lifts_a_freeze_on_it() {
+    let env = Env::default();
+    let s = setup(&env);
+    let contract = Address::generate(&env);
+    s.registry.freeze(&s.provider, &contract);
+    assert!(s.registry.frozen(&contract));
+
+    s.registry.set_participant(&contract, &true);
+
+    assert!(!s.registry.frozen(&contract));
+    assert!(s.registry.allowed(&contract));
+    assert_eq!(
+        s.registry.try_freeze(&s.provider, &contract),
+        Err(code(104))
+    );
+}

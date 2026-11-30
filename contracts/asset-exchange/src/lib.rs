@@ -62,6 +62,9 @@ pub enum DataKey {
     OpenOrders(Address),
     /// Open order by id (persistent - orders outlive instance archival).
     Order(u64),
+    /// Shares held for a seller whose order was force-closed while the
+    /// registry would not let them receive shares. Absent means none.
+    Held(Address),
 }
 
 /// An open sell order. `remaining` shrinks on partial fills; the order is
@@ -134,6 +137,13 @@ fn set_open_orders_of(env: &Env, seller: &Address, count: u32) {
         env.storage().persistent().set(&key, &count);
         access::extend_persistent_ttl(env, &key);
     }
+}
+
+fn held_for(env: &Env, seller: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Held(seller.clone()))
+        .unwrap_or(0)
 }
 
 /// Remove the order record, drop its id from the open-orders index and give
@@ -370,16 +380,76 @@ impl AssetExchange {
     /// Force-cancel any order. Admin or operator - the escrow returns to its
     /// seller and can go nowhere else, so the worst a stolen hot key does here
     /// is hand people their own shares back.
+    ///
+    /// If the registry will not let the seller receive shares - revoked,
+    /// frozen, or the deployment halted - the order is still removed from the
+    /// book, and the shares are held here in the seller's name until
+    /// `withdraw_held`. Without that, a seller who lost eligibility would keep
+    /// their slots in a book of `MAX_OPEN_ORDERS` for as long as they stayed
+    /// ineligible, and enough of them would close the market to everyone else.
     pub fn close_order_by(env: Env, caller: Address, order_id: u64) {
         access::require_manager(&env, &caller);
         let order = load_order(&env, order_id);
-        refund_and_close(&env, &order, true);
+        if allowed(&env, &order.seller) {
+            refund_and_close(&env, &order, true);
+            return;
+        }
+        let key = DataKey::Held(order.seller.clone());
+        let held = held_for(&env, &order.seller)
+            .checked_add(order.remaining)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        env.storage().persistent().set(&key, &held);
+        access::extend_persistent_ttl(&env, &key);
+        delete_order(&env, &order);
+        access::extend_instance_ttl(&env);
+
+        events::EscrowHeld {
+            seller: order.seller.clone(),
+            order_id: order.id,
+            amount: order.remaining,
+        }
+        .publish(&env);
+        events::OrderClosed {
+            seller: order.seller,
+            order_id: order.id,
+            by_admin: true,
+        }
+        .publish(&env);
     }
 
-    /// Enable/disable trading. Admin or operator. Cancelling stays open either
-    /// way, so a halted market never locks a seller's escrow in.
+    /// Collect the shares held for you from force-closed orders. Signed by the
+    /// seller, and the token still asks the registry about them, so this
+    /// succeeds once they are eligible again and not before. The shares can go
+    /// to nobody else: there is no entrypoint that sends them anywhere but
+    /// their seller.
+    pub fn withdraw_held(env: Env, seller: Address) {
+        seller.require_auth();
+        let amount = held_for(&env, &seller);
+        if amount <= 0 {
+            panic_with_error!(&env, Error::NothingHeld);
+        }
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Held(seller.clone()));
+        let share_token: Address = get(&env, &DataKey::ShareToken);
+        token::Client::new(&env, &share_token).transfer(
+            &env.current_contract_address(),
+            &seller,
+            &amount,
+        );
+        access::extend_instance_ttl(&env);
+        events::HeldWithdrawn { seller, amount }.publish(&env);
+    }
+
+    /// Disable trading: admin or operator. Enable it: admin only.
+    ///
+    /// The same asymmetry as the registry's `pause` and `resume`. Stopping a
+    /// market that turns out to be fine costs an hour; re-opening one the
+    /// admin closed during an incident is exactly what a stolen hot key would
+    /// be used for. Cancelling stays open either way, so a halted market never
+    /// locks a seller's escrow in.
     pub fn set_available(env: Env, caller: Address, available: bool) {
-        access::require_manager(&env, &caller);
+        access::require_switch(&env, &caller, available);
         env.storage()
             .instance()
             .set(&DataKey::Available, &available);
@@ -452,6 +522,12 @@ impl AssetExchange {
         MAX_ORDERS_PER_SELLER
     }
 
+    /// Shares held for `seller` from force-closed orders, waiting for
+    /// `withdraw_held`.
+    pub fn held(env: Env, seller: Address) -> i128 {
+        held_for(&env, &seller)
+    }
+
     /// A single open order, if it exists.
     pub fn order(env: Env, order_id: u64) -> Option<Order> {
         env.storage().persistent().get(&DataKey::Order(order_id))
@@ -495,11 +571,11 @@ impl AssetExchange {
 ///
 /// This contract asks for no eligibility here, but the share token does, and
 /// it checks the receiving side. A seller revoked while an order is open
-/// therefore cannot be refunded until they are admitted again, by either
-/// cancel path. That is a freeze, not a loss - the same rule that stops a
-/// revoked holder moving shares they already own - and
-/// `revoking_a_seller_freezes_the_escrow_until_they_are_admitted_again` pins
-/// it down.
+/// therefore cannot cancel it themselves until they are admitted again. That
+/// is a freeze, not a loss - the same rule that stops a revoked holder moving
+/// shares they already own. The manager's path does not come here for such a
+/// seller: `close_order_by` takes the order off the book and holds the shares
+/// for them instead.
 fn refund_and_close(env: &Env, order: &Order, by_admin: bool) {
     let share_token: Address = get(env, &DataKey::ShareToken);
     token::Client::new(env, &share_token).transfer(

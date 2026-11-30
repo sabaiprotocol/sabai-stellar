@@ -8,7 +8,9 @@
 //! Two kinds of entry, deliberately kept apart:
 //!
 //! * **Investors** are admitted by the KYC provider after an off-chain SEP-12
-//!   check. The provider can do this and nothing else.
+//!   check. The provider admits, revokes, freezes and unfreezes investors, and
+//!   that is all: it cannot freeze a protocol contract, so it cannot stop the
+//!   sale or the exchange.
 //! * **Participants** are the protocol's own contracts: a sale holding
 //!   inventory, an exchange holding escrow. They are admitted by the admin,
 //!   and kept in a separate map so an auditor can tell at a glance whether an
@@ -20,6 +22,12 @@
 //! it. Both stop the shares moving, but only one of them says the KYC decision
 //! itself was withdrawn, and an auditor reading the log has to be able to tell
 //! a sanctions suspension from an expired document.
+//!
+//! They also differ in what happens to income. A frozen holder cannot claim
+//! from rewards-distributor until the freeze is lifted. A revoked holder still
+//! can: what they earned while they held the shares is theirs, and an expired
+//! document is not a reason to keep it. A holder who must not be paid is
+//! frozen, not revoked.
 //!
 //! ## One contract halts the whole deployment
 //!
@@ -178,8 +186,16 @@ impl ComplianceRegistry {
     /// `revoke` says the KYC decision no longer stands and re-admission means
     /// verifying again; `freeze` says the decision stands but the address is
     /// blocked, and lifting it is a single call with no re-verification.
+    ///
+    /// Investors only. A protocol contract is refused: freezing the exchange
+    /// would lock every seller's escrow and freezing the sale would stop every
+    /// purchase, and that is a halt of the deployment, which belongs to the
+    /// admin and the operator (`pause`), not to the KYC vendor's key.
     pub fn freeze(env: Env, provider: Address, user: Address) {
         require_provider(&env, &provider);
+        if read_flag(&env, &DataKey::Participant(user.clone())) {
+            panic_with_error!(&env, Error::ProtocolContract);
+        }
         write_flag(&env, DataKey::Frozen(user.clone()), true);
         events::Frozen { user, provider }.publish(&env);
     }
@@ -192,9 +208,12 @@ impl ComplianceRegistry {
         events::Unfrozen { user, provider }.publish(&env);
     }
 
-    /// Withdraw an investor's eligibility - a sanctions hit, an expired
-    /// re-verification, a closed account. Shares already held are untouched;
-    /// what stops is the ability to receive or move them.
+    /// Withdraw an investor's eligibility - an expired re-verification, a
+    /// closed account, a KYC decision that no longer stands. Shares already
+    /// held are untouched; what stops is the ability to receive or move them.
+    ///
+    /// It does not stop income already earned being claimed. For a sanctions
+    /// hit, where the holder must not be paid either, use `freeze`.
     pub fn revoke(env: Env, provider: Address, user: Address) {
         require_provider(&env, &provider);
         write_flag(&env, DataKey::Investor(user.clone()), false);
@@ -205,8 +224,16 @@ impl ComplianceRegistry {
     /// exchange holding escrow, the address unsold inventory is withdrawn to.
     /// Admin only, and separate from the investor list on purpose: the admin
     /// must not be able to admit investors.
+    ///
+    /// Admitting an address also lifts any freeze on it. The provider cannot
+    /// freeze a participant, so without this an address frozen first and
+    /// admitted second would be the one participant only the provider could
+    /// release.
     pub fn set_participant(env: Env, addr: Address, allowed: bool) {
         access::require_admin(&env);
+        if allowed && read_flag(&env, &DataKey::Frozen(addr.clone())) {
+            write_flag(&env, DataKey::Frozen(addr.clone()), false);
+        }
         write_flag(&env, DataKey::Participant(addr.clone()), allowed);
         events::ParticipantSet { addr, allowed }.publish(&env);
     }
@@ -286,10 +313,6 @@ impl ComplianceRegistry {
         read_flag(&env, &DataKey::Investor(addr))
     }
 
-    pub fn participant(env: Env, addr: Address) -> bool {
-        read_flag(&env, &DataKey::Participant(addr))
-    }
-
     /// Is the whole deployment halted?
     pub fn paused(env: Env) -> bool {
         read_paused(&env)
@@ -332,14 +355,19 @@ impl ComplianceRegistry {
     }
 }
 
-/// The two questions the other contracts ask. Implemented against the shared
+/// The questions the other contracts ask. Implemented against the shared
 /// trait, so a signature that drifts from what the callers expect fails to
 /// compile here instead of failing a transaction later.
 #[contractimpl]
 impl Registry for ComplianceRegistry {
     /// May this address hold shares? The question every token transfer asks,
     /// and the single point the halt and the freeze list act through.
+    ///
+    /// Every movement of shares lands here, so this is also what keeps the
+    /// registry's own instance alive: an asset traded daily while nobody is
+    /// being admitted or revoked would otherwise let it run out.
     fn allowed(env: Env, addr: Address) -> bool {
+        access::extend_instance_ttl(&env);
         if read_paused(&env) || read_flag(&env, &DataKey::Frozen(addr.clone())) {
             return false;
         }
@@ -350,6 +378,11 @@ impl Registry for ComplianceRegistry {
     /// Verified but suspended.
     fn frozen(env: Env, addr: Address) -> bool {
         read_flag(&env, &DataKey::Frozen(addr))
+    }
+
+    /// Admitted as protocol infrastructure rather than as an investor.
+    fn participant(env: Env, addr: Address) -> bool {
+        read_flag(&env, &DataKey::Participant(addr))
     }
 }
 

@@ -21,4 +21,8 @@ pub enum Error {
     /// The share token is not connected to this distributor, so it would not
     /// be told when shares move. No round is accepted until it is.
     HookNotWired = 505,
+    /// `total_shares` is not the share token's supply cap. Every round is
+    /// divided by this number, so a smaller one would promise holders more
+    /// than was deposited.
+    SupplyMismatch = 506,
 }

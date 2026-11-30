@@ -201,11 +201,7 @@ fn move_tokens(env: &Env, from: &Address, to: &Address, amount: i128) {
 /// called back into the sale would re-enter it inside the same call stack,
 /// which the host forbids.
 fn require_allowed(env: &Env, addr: &Address) {
-    let registry: Address = env
-        .storage()
-        .instance()
-        .get(&DataKey::Registry)
-        .unwrap_or_else(|| panic_with_error!(env, Error::NotAllowed));
+    let registry: Address = env.storage().instance().get(&DataKey::Registry).unwrap();
     if !RegistryClient::new(env, &registry).allowed(addr) {
         panic_with_error!(env, Error::NotAllowed);
     }
@@ -350,11 +346,22 @@ impl ShareToken {
     ///
     /// It is deliberately not blocked by the deployment-wide pause: an incident
     /// is when this is most likely to be needed.
+    ///
+    /// Two addresses it refuses. The treasury, because moving shares from the
+    /// treasury to the treasury would publish a confiscation that never
+    /// happened. And any protocol contract: the shares a sale or an exchange
+    /// holds belong to its inventory or to its sellers' orders, and taking
+    /// them from under the contract would leave it owing shares it no longer
+    /// has. Unsold inventory leaves through the sale's own `withdraw_shares`.
     pub fn revoke_shares(env: Env, from: Address, amount: i128) {
         check_positive(&env, amount);
         access::require_admin(&env);
 
         let treasury: Address = env.storage().instance().get(&DataKey::Treasury).unwrap();
+        let registry: Address = env.storage().instance().get(&DataKey::Registry).unwrap();
+        if from == treasury || RegistryClient::new(&env, &registry).participant(&from) {
+            panic_with_error!(&env, Error::NotRevocable);
+        }
         move_tokens(&env, &from, &treasury, amount);
         access::extend_instance_ttl(&env);
 
@@ -402,7 +409,17 @@ impl ShareToken {
     }
 
     /// Connect the rewards distributor, which is then told about every
-    /// balance change. Admin only, and only once.
+    /// balance change. Admin only, only once, and only before the issuance.
+    ///
+    /// Before the issuance, because that is the only moment at which there is
+    /// nothing to have missed: a distributor connected to shares already in
+    /// holders' hands starts with no record of who holds what. Connected
+    /// first, it sees the mint and every movement after it.
+    ///
+    /// The address is checked, not trusted. It has to answer `share_token`
+    /// with this contract, which a mistyped address, an ordinary account or a
+    /// distributor built for another asset cannot do. Without the check any of
+    /// those would be wired in for good and every transfer would fail on it.
     ///
     /// Once, because the distributor's accounting is sound only if it has seen
     /// every movement of shares since it started counting. A hook that could
@@ -419,6 +436,20 @@ impl ShareToken {
         access::require_admin(&env);
         if env.storage().instance().has(&DataKey::RewardsHook) {
             panic_with_error!(&env, Error::RewardsHookAlreadySet);
+        }
+        if env
+            .storage()
+            .instance()
+            .get(&DataKey::Issued)
+            .unwrap_or(false)
+        {
+            panic_with_error!(&env, Error::HookAfterIssuance);
+        }
+        // `try_`, so that an address with no contract behind it is reported as
+        // a wrong hook and not as a host error nobody can read.
+        match BalanceHookClient::new(&env, &hook).try_share_token() {
+            Ok(Ok(token)) if token == env.current_contract_address() => {}
+            _ => panic_with_error!(&env, Error::InvalidRewardsHook),
         }
         env.storage().instance().set(&DataKey::RewardsHook, &hook);
         access::extend_instance_ttl(&env);
@@ -483,11 +514,6 @@ impl ShareToken {
             .unwrap_or(0)
     }
 
-    /// Ceiling on `total_supply`, fixed at deployment and with no setter.
-    pub fn max_supply(env: Env) -> i128 {
-        env.storage().instance().get(&DataKey::MaxSupply).unwrap()
-    }
-
     /// Has the one-time issuance already happened?
     pub fn issued(env: Env) -> bool {
         env.storage()
@@ -503,14 +529,19 @@ impl ShareToken {
     }
 }
 
-/// The one question the rewards distributor asks beyond SEP-41. Implemented
-/// against the shared trait so the two contracts cannot drift apart.
+/// What the rewards distributor asks beyond SEP-41. Implemented against the
+/// shared trait so the two contracts cannot drift apart.
 #[contractimpl]
 impl HookedToken for ShareToken {
     /// The contract told about every balance change, or `None` until one is
     /// connected.
     fn rewards_hook(env: Env) -> Option<Address> {
         env.storage().instance().get(&DataKey::RewardsHook)
+    }
+
+    /// Ceiling on `total_supply`, fixed at deployment and with no setter.
+    fn max_supply(env: Env) -> i128 {
+        env.storage().instance().get(&DataKey::MaxSupply).unwrap()
     }
 }
 
