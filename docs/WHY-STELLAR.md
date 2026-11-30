@@ -68,6 +68,19 @@ the code of a live contract without moving it or touching its state, and the
 state surviving is the part that mattered: every balance, every open order and
 every role read back unchanged afterwards.
 
+The 0.2.1 release did the same a day later, on 30 November 2026:
+[registry](https://stellar.expert/explorer/testnet/tx/3f3b746dd1ac4cd9dd0e2ad65a1ee0305ff32b265d5756fe0fc8df16ed7137f8) 3.77 ·
+[share-token](https://stellar.expert/explorer/testnet/tx/0ec259f6bba9b892e6411be77f4ce5581aa289d7752ecd294681605535ab932c) 7.36 ·
+[asset-sale](https://stellar.expert/explorer/testnet/tx/af957ae04b8b3790569d5d5db18069bf67c207b30e92e6da0bfb652f2402b65d) 5.47 ·
+[asset-exchange](https://stellar.expert/explorer/testnet/tx/9a9d0160991a72e005a201fe7825aa1a2a0c610ce97b7c8bf162866d9665344b) 7.48 ·
+[rewards-distributor](https://stellar.expert/explorer/testnet/tx/23942c93db0d81f11dfc278c3baa6ad8e30a38d411630504ca71f331f1a0b8d1) 6.27 XLM
+($0.66 to $1.30). The table above was not re-based on it: its figures and
+links are the 0.2.0 run. One warm run of `npm run smoke-buy` against 0.2.1
+cost 0.4738252 XLM for the whole lifecycle and 0.1236066 for a purchase
+([buy](https://stellar.expert/explorer/testnet/tx/b3c19597aae5edbca81a66329de3acefd0b13e96b575d9fbe1e47edc5f485fbb)),
+against 0.4811654 and 0.1255419 before - inside the band measured below, and
+we do not read the difference as an effect of the release.
+
 Halting an entire asset costs a hundredth of a cent and one transaction,
 because the contracts that stop are not the contract being called.
 `npm run compliance-drill` and `npm run governance-drill` produce every row of

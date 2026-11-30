@@ -1,17 +1,111 @@
 # Changelog
 
 What changed in each version, in the order a holder or a reviewer would care
-about it. Only 0.2.0 is tagged (`v0.2.0`); 0.1.0 has no tag. The wasm
+about it. 0.2.0 and 0.2.1 are tagged (`v0.2.0`, `v0.2.1`); 0.1.0 has no tag. The wasm
 hashes of the version deployed now are in
 [`deployments/testnet.json`](deployments/testnet.json), and earlier ones in that
 file's history.
 
-## Unreleased
+## 0.2.1
 
-No contract changes: testnet still runs the 0.2.0 wasm.
+A second review, run after 0.2.0 was released, went through the contracts again
+looking for what a Soroban auditor would ask about. It found no way for an
+outsider to take money. What it found were places where one key could do more
+than the documents said, and one-time settings that were accepted without being
+checked. Each is fixed here with a test, and the contract tests went from 171
+to 191.
 
-### Fixed
+The testnet deployment was upgraded in place on 30 November 2026, by the admin
+2-of-3, with every address and all state unchanged:
+[registry](https://stellar.expert/explorer/testnet/tx/3f3b746dd1ac4cd9dd0e2ad65a1ee0305ff32b265d5756fe0fc8df16ed7137f8) ·
+[share-token](https://stellar.expert/explorer/testnet/tx/0ec259f6bba9b892e6411be77f4ce5581aa289d7752ecd294681605535ab932c) ·
+[asset-sale](https://stellar.expert/explorer/testnet/tx/af957ae04b8b3790569d5d5db18069bf67c207b30e92e6da0bfb652f2402b65d) ·
+[asset-exchange](https://stellar.expert/explorer/testnet/tx/9a9d0160991a72e005a201fe7825aa1a2a0c610ce97b7c8bf162866d9665344b) ·
+[rewards-distributor](https://stellar.expert/explorer/testnet/tx/23942c93db0d81f11dfc278c3baa6ad8e30a38d411630504ca71f331f1a0b8d1).
+Both drills and the smoke test were then run against it.
 
+### Fixed in the contracts
+
+- **The KYC provider could halt the market.** `freeze` accepted any address,
+  the sale and the exchange included. Freezing them stopped every purchase and
+  locked every seller's escrow, and the admin could not lift it without first
+  replacing the provider. `freeze` now refuses a protocol contract (#104), and
+  admitting an address as a participant lifts any freeze on it.
+- **A seller who lost eligibility kept their place in the order book.** Both
+  cancel paths refund the seller, and the token refuses a refund to an address
+  the registry does not clear, so the orders of revoked or frozen sellers could
+  not be removed by anyone. Seven such sellers could fill the 64-order book for
+  as long as they stayed ineligible. `close_order_by` now takes such an order
+  off the book and holds the shares in the seller's name; the seller collects
+  them with `withdraw_held` once eligible again. They can go to nobody else.
+- **The rewards hook was not checked.** `set_rewards_hook` is set once and
+  every transfer then calls the address it was given. A mistyped address, an
+  ordinary account, or a distributor built for another asset would have stopped
+  the shares moving until a code upgrade. The token now asks the address which
+  token it was built for and refuses anything but itself (#212).
+- **"Hook before issuance" was only the deploy script's rule.** The token now
+  refuses to connect a hook once shares exist (#213), so a distributor never
+  starts with holders it has not seen.
+- **The distributor accepted any share count.** Every round is divided by
+  `total_shares`; a figure below the token's supply cap would have promised
+  holders more than was deposited. The constructor now asks the token and
+  refuses a mismatch (#506).
+- **`revoke_shares` could be pointed at the exchange or the sale.** Taking
+  shares from under the exchange left other sellers' orders unbacked. It now
+  refuses protocol contracts, and the treasury, where it would have logged a
+  confiscation that moved nothing (#214).
+- **The registry's own entry was not kept alive by use.** `allowed` extended
+  an investor's admission and not the registry instance, so a month of trading
+  with nobody admitted or revoked ran it down to archival. `allowed` now
+  extends it.
+
+### Changed in the contracts
+
+- **Opening a market is the admin's.** `set_available(true)` on the sale and
+  the exchange needs the 2-of-3; the operator can still close either with one
+  signature. The same asymmetry as `pause` and `resume`: a stolen hot key can
+  stop a market and cannot restart one the admin stopped.
+  `npm run admin -- open-sale` and `open-exchange` are the commands.
+- `revoke` is no longer described as the sanctions tool. A revoked holder can
+  still claim income already earned; a frozen one cannot. A holder who must not
+  be paid is frozen.
+- New on the exchange: `withdraw_held`, the `held` view, the events
+  `escrow_held` and `held_withdrawn`, error #414. The shared interfaces gain
+  `Registry::participant`, `BalanceHook::share_token` and
+  `HookedToken::max_supply`; all three already existed as plain entrypoints.
+
+### Withdrawn
+
+- **"A position from before the connection can only under-count."** These
+  notes and the distributor's comments said so, and it is not true. The testnet
+  deployment was upgraded in place from 0.1.0, which took rounds while the
+  distributor learned of balances only from `settle`. For those rounds
+  `min(held, recorded)` caps a position at what is held now; it does not show
+  the shares were held throughout, so a position can be over-counted. We know
+  of no address on testnet where it was. A deployment made from this code
+  cannot have such positions, because the hook is connected before the first
+  share exists.
+
+### Known limits, unchanged
+
+- Income on shares held by the sale (unsold inventory), in the exchange's
+  escrow or held there, and on shares never issued, stays in the distributor's
+  pool. There is no entrypoint that recovers it.
+- Shares in an order, or held for a seller, cannot be confiscated:
+  `revoke_shares` refuses the exchange, and there is no `seize`.
+- `fee_to`, the treasury, the commissions and the rate band are fixed at
+  deployment and have no setters.
+- The token's `transfer` event is the legacy shape, without the muxed id, and
+  `mint` carries the admin as its first topic.
+
+### Fixed in the scripts and the dApp
+
+- The governance drill follows the new rule: the operator closes the sale, is
+  refused when it tries to re-open it (#901), and the admin re-opens it.
+- The compliance drill checks that the provider cannot freeze the exchange or
+  the sale, and force-closes a revoked seller's order on testnet.
+- dApp: `/admin` no longer offers the operator an Open button; the portfolio
+  shows shares held by the exchange and withdraws them.
 - **The governance drill could downgrade the live registry.** Its no-op
   `upgrade` sent the hash in the deployment record rather than the one the
   registry runs, so a stale record would have re-pointed it at older code. It
@@ -57,12 +151,12 @@ No contract changes: testnet still runs the 0.2.0 wasm.
   cancelled order included, and does not stop `revoke_shares`, deposits or
   claims. "Halts everything" and "a seller can always cancel" are corrected
   wherever they appeared.
-- An admission is kept alive by the `allowed` check since 0.2.0; a suspension
-  and the registry's own instance entry are not.
+- An admission is kept alive by the `allowed` check since 0.2.0, and the
+  registry's own instance entry since 0.2.1; a suspension is not.
 - The dApp also reads Horizon and uses friendbot, and its activity feed covers
   about a day because that is how far back it reads, not what RPC keeps.
-- Smaller corrections: stellar-cli 30.0.1 exactly reproduces the hashes; 171 is
-  the number of test functions; which scripts need which keys; a static export
+- Smaller corrections: stellar-cli 30.0.1 exactly reproduces the hashes; the
+  test count is of test functions; which scripts need which keys; a static export
   would drop the security headers; the platform terms and the legal pack's
   table of enforcement.
 

@@ -10,7 +10,8 @@ about a minute:
 - the operator can halt the deployment, cannot lift the halt, and the admin
   quorum can;
 - the operator cannot reprice, promote itself, withdraw from the buyback pool or
-  confiscate, and can open and close the sale;
+  withdraw unsold inventory;
+- the operator can close the sale, cannot re-open it, and the admin quorum can;
 - a second issuance is refused even with the quorum's signatures;
 - a stranger cannot halt anything;
 - `upgrade` is refused with one signature and accepted with two, and the
@@ -27,8 +28,8 @@ exercised by `npm run compliance-drill`, not this one.
 | Role | What it is | What it can do | What it cannot |
 | --- | --- | --- | --- |
 | **Admin** | A Stellar account with 3 signers, medium threshold 2, master key weight 0 | Issue shares, confiscate them, reprice the sale, withdraw funds, admit protocol contracts, rotate the KYC provider, lift a halt, replace the code, hand the role on | Admit an investor |
-| **Operator** | One ordinary key | Halt the deployment, open and close both markets, force-cancel an order, distribute a rent round | Move a share, change a price, withdraw anything, lift a halt, promote itself |
-| **KYC provider** | One key, usually the licensed provider's | Admit, suspend and revoke investors | Everything else |
+| **Operator** | One ordinary key | Halt the deployment, close either market, force-cancel an order, distribute a rent round | Move a share, change a price, withdraw anything, lift a halt, re-open a market, promote itself |
+| **KYC provider** | One key, usually the licensed provider's | Admit, suspend and revoke investors | Everything else, including suspending a protocol contract |
 | **Treasury** | Custody | Hold the issuance, fund the sale with a tranche | Issue, and it is the fixed destination of a forced revocation rather than a chooser of one |
 
 The deployer key appears in the scripts but holds no role: it uploads the wasm,
@@ -94,8 +95,8 @@ is no Resume button on it because a browser wallet holds one signature.
 | --- | --- | --- |
 | compliance-registry | `resume`, `set_participant`, `set_kyc_provider` | `pause` |
 | share-token | `mint`, `revoke_shares`, `set_terms`, `set_rewards_hook` *(once)* | — |
-| asset-sale | `set_price`, `withdraw_buyback`, `withdraw_shares` | `set_available` |
-| asset-exchange | — | `set_available`, `close_order_by` |
+| asset-sale | `set_price`, `withdraw_buyback`, `withdraw_shares`, `set_available(true)` | `set_available(false)` |
+| asset-exchange | `set_available(true)` | `set_available(false)`, `close_order_by` |
 | rewards-distributor | — | `deposit` |
 | all five | `upgrade`, `set_operator`, `transfer_admin`, `cancel_transfer_admin` | — |
 
@@ -104,8 +105,12 @@ Three of the operator's powers look like they move value and do not:
 - `deposit` moves money **into** the reward pool, and that contract has no
   entrypoint that sends it anywhere except to a holder claiming their own share.
 - `close_order_by` returns escrowed shares to their seller and can send them
-  nowhere else.
-- `set_available` stops trade. `sell` and `close_order` stay open either way, so
+  nowhere else. If the registry will not let the seller receive shares, the
+  order still leaves the book and the shares are held in the seller's name
+  until they call `withdraw_held`.
+- `set_available(false)` stops trade, and the operator cannot start it again:
+  opening a market takes the admin quorum, as lifting a halt does. `sell` and
+  `close_order` stay open either way, so
   closing a market never traps a holder who wants out. The deployment-wide halt
   is a different switch: selling back and the refund of a cancelled order both
   move shares through the registry check, so both stop while it is in force, as
@@ -146,8 +151,8 @@ the registry at the wasm hash it is already running, and stops if the deployment
 record disagrees with the ledger about what that is. It does not install
 different code. Replacing the code is `npm run upgrade`: it uploads the new
 build, sends `upgrade` with the quorum and records the new hash, contract by
-contract. The 0.2.0 release replaced all five contracts that way; the
-transactions and what they cost are in [WHY-STELLAR.md](WHY-STELLAR.md).
+contract. The 0.2.0 and 0.2.1 releases each replaced all five contracts that
+way; the transactions and what they cost are in [WHY-STELLAR.md](WHY-STELLAR.md).
 
 Two signatures are what the *contract* requires. What the pack requires around
 them is an independent audit of the new code, notice to holders naming the hash

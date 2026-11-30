@@ -8,7 +8,7 @@ contracts, no backend.
 [![Soroban](https://img.shields.io/badge/Soroban-protocol%2030-black)](https://developers.stellar.org/docs/build/smart-contracts/overview)
 [![soroban-sdk](https://img.shields.io/badge/soroban--sdk-30.0.0-orange)](https://crates.io/crates/soroban-sdk)
 [![ci](https://github.com/sabaiprotocol/sabai-stellar/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![tests](https://img.shields.io/badge/contract%20tests-171%20passing-brightgreen)](contracts)
+[![tests](https://img.shields.io/badge/contract%20tests-191%20passing-brightgreen)](contracts)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -274,17 +274,19 @@ anywhere else.
 | Contract | Anyone | Holder | Operator *(hot key)* | Admin only *(2-of-3)* |
 | --- | --- | --- | --- | --- |
 | `compliance-registry` | `register` *(demo build only)* | — | `pause` | `resume`, `set_participant`, `set_kyc_provider` |
-| `share-token` | — | `transfer`, `approve`, `burn`, … *(eligible)* | — | `mint` *(once)*, `revoke_shares` *(to the treasury)*, `set_terms`, `set_rewards_hook` *(once)* |
-| `asset-sale` | `fund_buyback` | `buy`, `sell` *(eligible)* | `set_available` | `set_price`, `withdraw_buyback`, `withdraw_shares` |
-| `asset-exchange` | — | `add_order`, `swap_order` *(eligible)*, `close_order` *(own order)* | `set_available`, `close_order_by` | — |
+| `share-token` | — | `transfer`, `approve`, `burn`, … *(eligible)* | — | `mint` *(once)*, `revoke_shares` *(to the treasury)*, `set_terms`, `set_rewards_hook` *(once, before the issuance)* |
+| `asset-sale` | `fund_buyback` | `buy`, `sell` *(eligible)* | `set_available(false)` | `set_available(true)`, `set_price`, `withdraw_buyback`, `withdraw_shares` |
+| `asset-exchange` | — | `add_order`, `swap_order` *(eligible)*, `close_order` *(own order)*, `withdraw_held` *(own shares)* | `set_available(false)`, `close_order_by` | `set_available(true)` |
 | `rewards-distributor` | `settle` *(moves no money)* | `claim` | `deposit` | — |
 | all five | — | — | — | `upgrade`, `set_operator`, `transfer_admin` |
 
 The operator's three money-adjacent powers are on that list because none of them
 can take anything: `deposit` moves XLM **into** the reward pool and that contract
 can only pay it out to a holder claiming; `close_order_by` returns escrow to its
-seller and nowhere else; `set_available` stops trade while `sell` and
-`close_order` stay open, so closing a market never traps a holder. (The
+seller and nowhere else, holding it in the seller's name if they cannot receive
+it; `set_available(false)` stops trade while `sell` and `close_order` stay
+open, so closing a market never traps a holder. Opening a market again is the
+admin's, like lifting a halt. (The
 deployment-wide halt is different: selling back and the refund of a cancelled
 order both move shares, so both stop while it is in force — as they do for a
 holder who is frozen or revoked.) `set_price` is admin-only for the mirror
@@ -403,7 +405,7 @@ hash it is already running — it stops if the deployment record disagrees with
 the ledger — and reads its roles, provider and participant list back unchanged.
 That proves who can reach `upgrade` and that storage survives the call; it does
 not install different code. Replacing the code is `npm run upgrade`, which is how
-the 0.2.0 release replaced all five contracts in place — the transactions are
+the 0.2.0 and 0.2.1 releases each replaced all five contracts in place — the transactions are
 linked in [docs/WHY-STELLAR.md](docs/WHY-STELLAR.md). You can also just look at the
 [admin account](https://stellar.expert/explorer/testnet/account/GDGDXKNKTBLG7Q6AXIVPXY7VAUB4BQDLQS7CPBKDRPJPDWFMQPD43B4D)
 — three signers of weight 1, medium threshold 2, master key weight 0.
@@ -489,13 +491,13 @@ Checks, from the repository root:
 
 ```bash
 (cd contracts && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings)
-npm run test:contracts          # 171 test functions; cargo reports more, see below
+npm run test:contracts          # 191 test functions; cargo reports more, see below
 npx biome ci . && npm test --workspaces --if-present
 npm run build --workspace web
 ```
 
 `test:contracts` runs the workspace, then the registry's suite a second time
-with the `demo` feature, so the totals cargo prints add up to more than the 171
+with the `demo` feature, so the totals cargo prints add up to more than the 191
 `#[test]` functions in the source.
 
 ## Documentation
@@ -517,7 +519,7 @@ with the `demo` feature, so the totals cargo prints add up to more than the 171
 ## Repository layout
 
 ```
-contracts/             Soroban contracts (Rust), 171 test functions
+contracts/             Soroban contracts (Rust), 191 test functions
   access/                the admin, operator, upgrade and TTL rules all five share
   interfaces/            the typed interfaces the contracts call each other through
   compliance-registry/   who may hold shares, one instance for the whole platform

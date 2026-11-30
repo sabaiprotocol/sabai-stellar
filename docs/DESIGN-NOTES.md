@@ -72,14 +72,21 @@ against generated histories rather than only the ones somebody thought of.
 
 Two things make the fix hold rather than merely pass its tests:
 
-- **The hook is connected once.** `set_rewards_hook` is admin-only and refuses
-  a second call. A hook that could be detached and re-attached would leave a
-  stretch in which shares move unobserved, and that stretch is the same bug. A
-  distributor that needs replacing is upgraded in place, behind the same 2-of-3.
+- **The hook is connected once, before the issuance, and it is checked.**
+  `set_rewards_hook` is admin-only and refuses a second call. A hook that could
+  be detached and re-attached would leave a stretch in which shares move
+  unobserved, and that stretch is the same bug. Since 0.2.1 it also refuses to
+  connect once shares exist, so a distributor never starts with holders it has
+  not seen, and it refuses any address that does not answer `share_token` with
+  this token, so a mistyped address cannot be wired in for good. A distributor
+  that needs replacing is upgraded in place, behind the same 2-of-3.
 - **No round is taken until it is connected.** `deposit` fails with
   `HookNotWired` unless the token names this distributor as its hook, so every
-  round ever accepted was divided among positions the token was keeping in
-  step.
+  round accepted since 0.2.0 was divided among positions the token was keeping
+  in step.
+- **The divisor is the token's.** The distributor's constructor asks the token
+  for its supply cap and refuses a `total_shares` that differs, since a smaller
+  one would promise more than was deposited.
 
 The price is the one an earlier version of these notes declined to pay: a
 transfer now depends on the distributor answering, so a broken distributor
@@ -98,9 +105,17 @@ distributor's pool. Both are pinned by tests
 `listing_keeps_earned_income_and_pauses_the_accrual_on_escrowed_shares`), and a
 seller earns on the shares again the moment an order is cancelled.
 
-A deployment upgraded in place keeps positions written before the connection.
-They are counted with `min(held, recorded)`, so they can only under-count, and
-`settle` remains to bring one up to date.
+A deployment upgraded in place keeps positions written before the connection,
+and the testnet deployment is one: it ran 0.1.0 and took rounds in that state.
+Those positions are counted with `min(held, recorded)`. An earlier version of
+these notes said that can only under-count. That was wrong. `min` caps a
+position at the shares held when it is next stamped; it says nothing about
+whether they were held throughout, so for rounds deposited under 0.1.0 a
+position that left and came back can still be over-counted. We know of no
+address on testnet where that happened, and `pool` against `outstanding` is
+the figure that would show it. A deployment made from the current code has no
+such positions: the hook is there before the first share. `settle` remains to
+bring an old address up to date.
 
 **Price is set by the admin, with no oracle.** `set_price` on the primary sale
 and a 50%-200% band on the secondary market. Real-estate valuation has no
@@ -143,7 +158,7 @@ fails if any of them lets its transaction through, or fails to release.
 
 **Upgrades have no timelock.** `upgrade` exists on all five contracts behind
 the 2-of-3 admin. `npm run upgrade` is what replaces the code in place - the
-0.2.0 release replaced all five that way, with the state intact - and
+0.2.0 and 0.2.1 releases each replaced all five that way, with the state intact - and
 `npm run governance-drill` checks on testnet that only a quorum reaches the
 entrypoint and that the state survives a call to it. What it does not have is a delay
 between announcing a new wasm hash and applying it, which is what would let
@@ -200,8 +215,8 @@ the company is a specimen and `is_real_asset` is `false`, on-chain.
 `upgrade(new_wasm_hash)` on all five, behind the 2-of-3 admin account, using
 Soroban's `update_current_contract_wasm`. Storage survives it; a change to the
 shape of stored data needs a migration call afterwards. `npm run upgrade` does
-it for real: the 0.2.0 release replaced all five contracts on the live
-deployment, every balance, order and role intact ([the
+it for real: the 0.2.0 and 0.2.1 releases each replaced all five contracts on
+the live deployment, every balance, order and role intact ([the
 transactions](WHY-STELLAR.md)). `npm run governance-drill` checks the
 authorization on every run without changing the code - it re-points the
 registry at the hash it already runs, one signature refused, two accepted, and
@@ -229,11 +244,13 @@ from the buyback pool, withdraw unsold shares, confiscate shares to the
 treasury, lift a halt, admit a protocol contract, rotate the KYC provider,
 record the legal terms, replace the code, hand the admin role on.
 
-One operator signature: halt the deployment, open and close the primary sale and
-the secondary market, force-close a stale order, deposit income. None of those
+One operator signature: halt the deployment, close the primary sale or the
+secondary market, force-close a stale order, deposit income. None of those
 can take anything - the escrow of a force-closed order goes back to its seller,
-a deposit moves money inward, and a closed market still lets holders sell back
-and cancel. (The deployment-wide halt stops those two as well, since both move
+or waits for them in the exchange if they cannot receive it; a deposit moves
+money inward; and a closed market still lets holders sell back and cancel.
+Opening a market again is not on the list: like lifting a halt, it takes the
+admin quorum. (The deployment-wide halt stops those two as well, since both move
 shares; it takes the admin quorum to lift it.)
 
 It **cannot** cancel a holder's claim, take escrowed shares out of an order,

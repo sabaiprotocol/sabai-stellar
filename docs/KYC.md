@@ -12,8 +12,8 @@ The registry holds two separate maps and two separate roles.
 | --- | --- | --- |
 | `register_verified(provider, user)` | only the stored `kyc_provider` | the production path: admits an investor after an off-chain decision |
 | `register_verified_batch(provider, users)` | only the stored `kyc_provider` | the same, for up to 100 addresses cleared in one review run |
-| `freeze(provider, user)` / `unfreeze` | only the stored `kyc_provider` | suspends a verified investor without withdrawing the verification |
-| `revoke(provider, user)` | only the stored `kyc_provider` | withdraws eligibility after a sanctions hit, an expiry, a closed account |
+| `freeze(provider, user)` / `unfreeze` | only the stored `kyc_provider` | suspends an investor without withdrawing the verification, and blocks their income claim; refuses a protocol contract (#104) |
+| `revoke(provider, user)` | only the stored `kyc_provider` | withdraws eligibility after an expiry, a closed account, a decision that no longer stands; income already earned stays claimable |
 | `register(user)` | the investor themselves | demo shortcut, so the flow is walkable without a KYC vendor. Compiled in only with the `demo` cargo feature |
 | `set_participant(addr, allowed)` | only `admin` (2 of 3) | admits a protocol contract that has to hold shares |
 | `set_kyc_provider(provider)` | only `admin` (2 of 3) | rotate providers without redeploying |
@@ -37,7 +37,16 @@ Three consequences worth stating plainly:
 
 - **The provider's power is exactly one thing.** It admits, suspends and revokes
   investors. It cannot move funds, issue shares, change the price, halt the
-  deployment, cancel an order, or admit a contract.
+  deployment, cancel an order, or admit a contract. Until 0.2.1 the "halt"
+  part of that sentence was false: `freeze` accepted any address, so the
+  provider could freeze the sale and the exchange themselves and stop the
+  market. `freeze` now refuses an address admitted as a participant
+  (`ProtocolContract`, #104), and `npm run compliance-drill` checks it on
+  testnet.
+- **Revoking and freezing differ in what happens to income.** A frozen holder
+  cannot claim from the distributor until the freeze is lifted. A revoked
+  holder can: what they earned while they held the shares is theirs, and an
+  expired document is not a reason to keep it. A sanctions hit is a `freeze`.
   `provider_cannot_touch_admin_powers` signs as the provider and asserts every
   admin entrypoint - `pause` included - still refuses.
 - **The admin cannot write the investor list.** `register_verified` and
@@ -197,9 +206,10 @@ else stays, including every already admitted investor.
   also extended by the `allowed` check that every movement of shares makes
   (`read_admission`, topped up once it has run down by a day), so an address
   that keeps transacting keeps its admission alive. A suspension is not: the
-  freeze entry is extended only when it is written. Nor is the registry's own
-  instance entry - the halt flag and the provider - which `allowed` reads
-  without extending, so it lives about 30 days past the registry's last write. What
+  freeze entry is extended only when it is written. The registry's own
+  instance entry - the halt flag and the provider - is extended by `allowed`
+  since 0.2.1; before that it lived about 30 days past the registry's last
+  write, whatever the trading. What
   happens when an entry lapses is worth stating precisely, because it is not
   "the entry becomes false": an archived entry makes the host reject any
   transaction that touches it until it is restored. So an investor who does not
@@ -207,7 +217,7 @@ else stays, including every already admitted investor.
   failing with an archival error instead of a clean `NotAllowed`. The direction
   is safe (nothing opens up by itself) but the failure is opaque, and the same
   applies to a suspension left in place that long, and to the whole registry if
-  nothing writes to it for 30 days. A production registry stores a valid-until ledger, enforces it in
+  nothing asks it anything for 30 days. A production registry stores a valid-until ledger, enforces it in
   the check, and extends the TTL well past it so the two never interact — which
   is also what [08-OPERATING-POLICY.md](legal/08-OPERATING-POLICY.md) §2 assumes
   when it says a lapsed verification results in suspension until renewed. Today

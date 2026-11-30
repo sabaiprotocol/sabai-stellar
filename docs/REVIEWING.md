@@ -29,7 +29,7 @@ flowchart LR
 
 | Minutes | Read | What to look for |
 | --- | --- | --- |
-| 2 | [`contracts/access/src/lib.rs`](../contracts/access/src/lib.rs) | The whole authorization model: a 2-of-3 admin, a hot operator that can only stop things, a two-step handover, one TTL policy |
+| 2 | [`contracts/access/src/lib.rs`](../contracts/access/src/lib.rs) | The whole authorization model: a 2-of-3 admin, a hot operator that can stop things and cannot start them again, a two-step handover, one TTL policy |
 | 1 | [`contracts/interfaces/src/lib.rs`](../contracts/interfaces/src/lib.rs) | Every cross-contract call in the deployment, and which way each one points |
 | 2 | [`contracts/share-token/src/lib.rs`](../contracts/share-token/src/lib.rs) — `move_tokens`, `notify`, `set_rewards_hook` | The eligibility gate is in the token, and every balance write reports to the distributor |
 | 2 | [`contracts/rewards-distributor/src/lib.rs`](../contracts/rewards-distributor/src/lib.rs) — the module header, `stamp`, `sync`, `deposit` | Why the accounting is sound, and what makes it stay that way |
@@ -40,12 +40,12 @@ flowchart LR
 
 ```bash
 npm ci
-npm run test:contracts      # 171 test functions; needs the Rust toolchain pinned in contracts/
+npm run test:contracts      # 191 test functions; needs the Rust toolchain pinned in contracts/
 npm run build:contracts     # needs stellar-cli 30.0.1 to reproduce the deployed hashes
 cd scripts && npm run verify-wasm   # the deployed code is the code you just built
 ```
 
-Cargo reports more than 171 tests: `test:contracts` runs the registry's suite a
+Cargo reports more than 191 tests: `test:contracts` runs the registry's suite a
 second time with the `demo` feature. And it is stellar-cli 30.0.1 exactly, the
 version CI pins, that reproduces the deployed hashes; a newer 30.x builds, but is
 not guaranteed to produce the same bytes.
