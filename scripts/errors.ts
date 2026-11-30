@@ -54,5 +54,7 @@ export const ERR = {
   token: {
     /** The issuance already happened. There is no second one. */
     AlreadyIssued: errorCode(TokenErrors, 'AlreadyIssued'),
+    /** One side of a transfer is not cleared to hold shares. */
+    NotAllowed: errorCode(TokenErrors, 'NotAllowed'),
   },
 } as const;

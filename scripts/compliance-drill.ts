@@ -7,7 +7,8 @@
  *
  *   1. the deployment-wide halt   - one call, shares stop moving in all five
  *   2. suspension of one holder   - their shares stop, their rent keeps accruing
- *   3. forced revocation          - shares returned to custody without a signature
+ *   3. a seller losing eligibility - their order leaves the book, the shares wait
+ *   4. forced revocation          - shares returned to custody without a signature
  *
  * Every step asserts the block AND the release, because a control that cannot
  * be lifted is an outage rather than a control. Every block is asserted by the
@@ -138,7 +139,7 @@ async function main(): Promise<void> {
       nativeToScVal(LIST_RATE_STROOPS, { type: 'i128' }),
     );
 
-  console.log('\n1/3 Deployment-wide halt (operator -> compliance-registry.pause)');
+  console.log('\n1/4 Deployment-wide halt (operator -> compliance-registry.pause)');
   await withRestore(
     'the deployment-wide halt',
     'npm run admin -- resume',
@@ -186,7 +187,7 @@ async function main(): Promise<void> {
     },
   );
 
-  console.log('\n2/3 Suspending one holder (provider -> compliance-registry.freeze)');
+  console.log('\n2/4 Suspending one holder (provider -> compliance-registry.freeze)');
   await withRestore(
     `the suspension of ${holder.publicKey()}`,
     `the KYC provider calling compliance-registry.unfreeze for ${holder.publicKey()}`,
@@ -255,7 +256,77 @@ async function main(): Promise<void> {
     },
   );
 
-  console.log('\n3/3 Forced revocation (admin -> share-token.revoke_shares)');
+  console.log('\n3/4 A seller who loses eligibility (operator -> asset-exchange.close_order_by)');
+  const exchangeScVal = Address.fromString(d.contracts.exchange).toScVal();
+  const heldForHolder = async () =>
+    (await read(d.contracts.exchange, 'held', holderScVal)) as bigint;
+  const holdersOrder = async (): Promise<bigint | null> => {
+    const book = (await read(d.contracts.exchange, 'orders')) as { id: bigint; seller: string }[];
+    return book.find((o) => o.seller === holder.publicKey())?.id ?? null;
+  };
+  const orderIdScVal = (id: bigint) => nativeToScVal(id, { type: 'u64' });
+  await withRestore(
+    `the listing and the eligibility of ${holder.publicKey()}`,
+    `the KYC provider calling register_verified for ${holder.publicKey()}, who then calls ` +
+      'asset-exchange.close_order and withdraw_held',
+    async () => {
+      await listOneShare();
+      const orderId = await holdersOrder();
+      if (orderId === null) throw new Error('the listing is not in the book');
+      const escrowBefore = (await read(d.contracts.shareToken, 'balance', exchangeScVal)) as bigint;
+
+      await as(provider, d.contracts.registry, 'revoke', providerScVal, holderScVal);
+      // The seller's own way out is a transfer to them, which the token
+      // refuses while they are not eligible.
+      await mustFail(
+        'a revoked seller cancelling their own order',
+        () => as(holder, d.contracts.exchange, 'close_order', holderScVal, orderIdScVal(orderId)),
+        ERR.token.NotAllowed,
+      );
+      // The operator's is not: the order goes, and the shares stay with the
+      // exchange in the seller's name. Before 0.2.1 this call failed too, and
+      // a revoked seller kept the slot for as long as they stayed revoked.
+      await as(
+        operator,
+        d.contracts.exchange,
+        'close_order_by',
+        operatorScVal,
+        orderIdScVal(orderId),
+      );
+      if ((await holdersOrder()) !== null) throw new Error('the order is still in the book');
+      if ((await heldForHolder()) !== 1n) throw new Error('the escrow was not held for the seller');
+      const escrowAfter = (await read(d.contracts.shareToken, 'balance', exchangeScVal)) as bigint;
+      if (escrowAfter !== escrowBefore) throw new Error('shares moved during a forced close');
+      console.log("  the order left the book and 1 share is held in the seller's name");
+
+      await mustFail(
+        'a revoked seller collecting the held share',
+        () => as(holder, d.contracts.exchange, 'withdraw_held', holderScVal),
+        ERR.token.NotAllowed,
+      );
+      await as(provider, d.contracts.registry, 'register_verified', providerScVal, holderScVal);
+      await as(holder, d.contracts.exchange, 'withdraw_held', holderScVal);
+      if ((await heldForHolder()) !== 0n) throw new Error('the held share was not released');
+      const back = (await read(d.contracts.shareToken, 'balance', holderScVal)) as bigint;
+      if (back !== SHARES) throw new Error(`the seller holds ${back} shares, expected ${SHARES}`);
+      console.log('  released: admitted again, the seller collected it themselves');
+    },
+    async () => {
+      const orderId = await holdersOrder();
+      const held = await heldForHolder();
+      if (orderId === null && held === 0n) return;
+      if ((await read(d.contracts.registry, 'whitelisted', holderScVal)) !== true) {
+        await as(provider, d.contracts.registry, 'register_verified', providerScVal, holderScVal);
+      }
+      if (orderId !== null) {
+        await as(holder, d.contracts.exchange, 'close_order', holderScVal, orderIdScVal(orderId));
+      }
+      if (held > 0n) await as(holder, d.contracts.exchange, 'withdraw_held', holderScVal);
+      console.log("  the holder's shares were still with the exchange and have been returned");
+    },
+  );
+
+  console.log('\n4/4 Forced revocation (admin -> share-token.revoke_shares)');
   const treasuryScVal = Address.fromString(treasury).toScVal();
   const custodyBalance = async () =>
     (await read(d.contracts.shareToken, 'balance', treasuryScVal)) as bigint;
@@ -304,7 +375,9 @@ async function main(): Promise<void> {
     },
   );
 
-  console.log('\nCOMPLIANCE DRILL OK: halt, suspension and revocation all bind and all release');
+  console.log(
+    '\nCOMPLIANCE DRILL OK: halt, suspension, forced close and revocation all bind and all release',
+  );
   fees.print();
 }
 

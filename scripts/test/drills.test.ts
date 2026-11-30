@@ -38,7 +38,7 @@ describe('contract error codes', () => {
       sale: { NotWhitelisted: 306 },
       exchange: { NotWhitelisted: 408 },
       rewards: { HolderFrozen: 504 },
-      token: { AlreadyIssued: 209 },
+      token: { AlreadyIssued: 209, NotAllowed: 205 },
     });
   });
 
