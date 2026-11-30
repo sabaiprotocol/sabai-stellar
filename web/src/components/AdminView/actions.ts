@@ -95,16 +95,11 @@ export const PANELS: AdminPanel[] = [
       {
         title: 'Primary sale',
         text: [
-          'Open or close new purchases (`set_available`). Selling back to the buyback pool keeps working either way: closing distribution must not trap a holder who wants out.',
+          'Close new purchases (`set_available`). Selling back to the buyback pool keeps working either way: closing distribution must not trap a holder who wants out.',
+          `Opening the sale again needs ${quorum} of ${signers} admin signatures, which is why there is no Open button here: a stolen operator key can stop a sale and cannot restart one the admin stopped.`,
         ],
         signer: 'operator',
         buttons: [
-          {
-            id: 'open-sale',
-            label: 'Open',
-            call: (caller) => saleCall('set_available', { caller, available: true }),
-            done: (s) => s.sale.available,
-          },
           {
             id: 'close-sale',
             label: 'Close',
@@ -118,15 +113,10 @@ export const PANELS: AdminPanel[] = [
         title: 'Secondary market',
         text: [
           'Pause new orders and fills. Sellers can still cancel and take their escrow back while the market is paused — but not while the asset is halted, or while the seller is suspended or no longer cleared, because the refund is a share transfer the registry has to clear.',
+          `Re-opening the market needs ${quorum} of ${signers} admin signatures, for the same reason as the sale.`,
         ],
         signer: 'operator',
         buttons: [
-          {
-            id: 'open-exchange',
-            label: 'Open',
-            call: (caller) => exchangeCall('set_available', { caller, available: true }),
-            done: (s) => s.exchange.available,
-          },
           {
             id: 'pause-exchange',
             label: 'Pause',
@@ -140,6 +130,7 @@ export const PANELS: AdminPanel[] = [
         title: 'Force-cancel an order',
         text: [
           'Moderation tool (`close_order_by`): the escrowed shares can only go back to the seller, never to whoever cancelled it. That is what makes it safe to leave with a hot key.',
+          'If the seller cannot receive shares right now — suspended, no longer cleared, or the asset is halted — the order still leaves the book, and the shares are held by the exchange in the seller’s name. The seller collects them from their portfolio once they are eligible again.',
         ],
         signer: 'operator',
         field: { label: 'Order id to force-cancel', placeholder: 'order id', inputMode: 'numeric' },
@@ -231,6 +222,11 @@ export const ADMIN_ONLY: AdminOnly[] = [
     title: 'Lift the halt',
     text: 'Halting is one hot signature; starting the asset again is not. Being wrong about stopping costs an hour of downtime, being wrong about restarting can cost an investor their money.',
     how: 'npm run admin --workspace scripts -- resume',
+  },
+  {
+    title: 'Open the sale or the market',
+    text: 'Closing either is one hot signature; opening is not. A market the admin closed during an incident is exactly what a stolen operator key would be used to restart. The market is `open-exchange`.',
+    how: 'npm run admin --workspace scripts -- open-sale',
   },
   {
     title: 'Change the share price',

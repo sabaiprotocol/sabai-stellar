@@ -260,6 +260,8 @@ const FEED_FIELDS = new Map<string, readonly ('xlm' | 'as-is')[]>([
   ['order_added', ['as-is', 'as-is', 'xlm']], // order_id, amount, rate
   ['order_swap', ['as-is', 'as-is', 'xlm', 'xlm']], // order_id, amount, cost, payout
   ['order_closed', ['as-is', 'as-is']], // order_id, by_admin
+  ['escrow_held', ['as-is', 'as-is']], // order_id, amount (shares)
+  ['held_withdrawn', ['as-is']], // amount (shares)
   // rewards-distributor
   ['deposit', ['xlm']], // amount
   ['settled', ['as-is', 'xlm']], // earning, owed

@@ -8,6 +8,7 @@ import {
   fetchBuybackQuote,
   fetchExchangeConfig,
   fetchGateStatus,
+  fetchHeldShares,
   fetchOrders,
   fetchRewards,
   fetchSaleState,
@@ -52,6 +53,7 @@ export const chainKeys = {
   activity: (address: string | null) => walletKey(address, 'activity'),
   xlmBalance: (address: string | null) => walletKey(address, 'xlm'),
   shareBalance: (address: string | null) => walletKey(address, 'shares'),
+  heldShares: (address: string | null) => walletKey(address, 'held'),
 };
 
 export function useSaleState() {
@@ -136,6 +138,14 @@ export function useShareBalance(address: string | null) {
   return useQuery({
     queryKey: chainKeys.shareBalance(address),
     queryFn: address ? () => fetchShareBalance(address) : skipToken,
+  });
+}
+
+/** Shares the exchange holds for this wallet from force-closed orders. */
+export function useHeldShares(address: string | null) {
+  return useQuery({
+    queryKey: chainKeys.heldShares(address),
+    queryFn: address ? () => fetchHeldShares(address) : skipToken,
   });
 }
 

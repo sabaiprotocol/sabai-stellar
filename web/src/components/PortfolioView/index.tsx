@@ -18,9 +18,15 @@ import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
-import { readFailure, useOrders, useRewards, useSaleState } from '@/hooks/useChainData';
+import {
+  readFailure,
+  useHeldShares,
+  useOrders,
+  useRewards,
+  useSaleState,
+} from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
-import { rewardsCall } from '@/lib/calls';
+import { exchangeCall, rewardsCall } from '@/lib/calls';
 import { formatAmount, formatXlm, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './PortfolioView.module.scss';
@@ -50,6 +56,13 @@ export function PortfolioView() {
   const ordersQuery = useOrders();
   /** null until the book is read; the wallet's open orders (escrow). */
   const myOrders = ordersQuery.data?.filter((o) => o.seller === address) ?? null;
+  /** Escrow of an order the operator force-closed while this wallet could not
+   *  receive shares. Zero for almost everyone, so a failed read is not an
+   *  error on screen: the shares stay where they are and the next read finds
+   *  them. */
+  const heldQuery = useHeldShares(address);
+  const held = heldQuery.data ?? 0n;
+  const heldTx = useTxAction<bigint>();
   const [buyOpen, setBuyOpen] = useState(false);
   /** 'choice' asks buyback vs market first, then routes to the real modal. */
   const [sell, setSell] = useState<'closed' | 'choice' | SellRoute>('closed');
@@ -72,6 +85,12 @@ export function PortfolioView() {
     if (!address) return;
     await runRewardsTx(rewardsCall('settle', { user: address }), 'settle');
   }, [address, runRewardsTx]);
+
+  const runHeldTx = heldTx.run;
+  const submitWithdrawHeld = useCallback(async () => {
+    if (!address || held === 0n) return;
+    await runHeldTx(exchangeCall('withdraw_held', { seller: address }), held);
+  }, [address, held, runHeldTx]);
 
   const owned = shareBalance ?? 0n;
 
@@ -112,8 +131,9 @@ export function PortfolioView() {
   const saleError = sale === null ? readFailure(saleQuery, 'the share price') : null;
 
   const escrowed = (myOrders ?? []).reduce((sum, o) => sum + o.remaining, 0n);
-  // Shares escrowed in open orders are still yours until someone buys them.
-  const position = owned + escrowed;
+  // Shares escrowed in open orders are still yours until someone buys them,
+  // and so are shares held from an order the operator cancelled.
+  const position = owned + escrowed + held;
   const pct = (Number((position * 10_000n) / TOTAL_SHARES) / 100).toFixed(2);
   const positionValue = sale ? formatXlm(sale.priceStroops * position) : null;
   const claimable = rewards?.claimable ?? 0n;
@@ -132,7 +152,12 @@ export function PortfolioView() {
   const items: InfoGridItem[] = [
     {
       icon: 'coins',
-      title: escrowed > 0n ? 'Shares (wallet + listed)' : 'Shares held',
+      title:
+        held > 0n
+          ? 'Shares (wallet + with the exchange)'
+          : escrowed > 0n
+            ? 'Shares (wallet + listed)'
+            : 'Shares held',
       value: (
         <>
           <span>{position.toString()}</span> of {formatAmount(TOTAL_SHARES.toString())}
@@ -295,6 +320,36 @@ export function PortfolioView() {
               they sit with the exchange contract, so rounds deposited meanwhile are not credited to
               you. They earn again the moment you cancel the order.
             </p>
+          )}
+          {(held > 0n || heldTx.state.step !== 'idle') && (
+            <>
+              {held > 0n && (
+                <>
+                  <p className={styles.claimNote}>
+                    {held.toString()} {DEMO_ASSET.symbol} are being held for you by the exchange. An
+                    order of yours was cancelled by the operator at a time when this address could
+                    not receive shares, so they were kept in your name instead of returned. They can
+                    go to nobody else. Withdrawing works once this address is cleared to hold shares
+                    again; until then they do not earn income for you.
+                  </p>
+                  <Button
+                    variant='secondary'
+                    onClick={submitWithdrawHeld}
+                    loading={heldTx.busy}
+                    disabled={heldTx.unresolved}
+                  >
+                    {heldTx.label ?? `Withdraw ${held.toString()} ${DEMO_ASSET.symbol}`}
+                  </Button>
+                </>
+              )}
+              <TxFeedback
+                state={heldTx.state}
+                onRecheck={heldTx.recheck}
+                success={(amount) =>
+                  `${amount.toString()} ${DEMO_ASSET.symbol} are back in your wallet.`
+                }
+              />
+            </>
           )}
           {ordersError && <LoadError message={ordersError} onRetry={ordersQuery.refetch} />}
           {rewardsError && <LoadError message={rewardsError} onRetry={rewardsQuery.refetch} />}

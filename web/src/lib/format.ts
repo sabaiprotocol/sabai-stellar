@@ -153,6 +153,7 @@ export const CONTRACT_ERRORS: ContractErrors = {
   101: 'Only the registered KYC provider can admit or revoke an investor.',
   102: 'This address is not cleared to hold shares.',
   103: 'A batch must hold between 1 and 100 addresses.',
+  104: 'A protocol contract cannot be suspended. The freeze list is for investors; stopping the sale or the market is the halt.',
   // share-token
   201: 'Amounts must be positive whole numbers of shares.',
   202: 'Not enough shares on this address.',
@@ -165,6 +166,9 @@ export const CONTRACT_ERRORS: ContractErrors = {
   209: 'This asset was already issued — the share count is fixed and cannot be added to.',
   210: 'The legal terms need an issuing entity, a jurisdiction and a document URI.',
   211: 'The rewards distributor is already connected to this token.',
+  212: 'That address is not a rewards distributor built for this token.',
+  213: 'The rewards distributor has to be connected before the shares are issued.',
+  214: 'Shares cannot be returned to the treasury from the treasury itself or from a protocol contract.',
   // asset-sale
   301: 'The sale is currently disabled by the administrator.',
   302: 'Invalid amount — must be a positive whole number of shares.',
@@ -191,14 +195,16 @@ export const CONTRACT_ERRORS: ContractErrors = {
   411: 'The seller of this order is no longer cleared to trade, so it cannot be filled.',
   412: 'The order book is full right now.',
   413: 'You already have the maximum number of open orders.',
+  414: 'No shares are being held for this address.',
   // rewards-distributor
   501: 'There is nothing to claim on this address right now.',
   502: 'Invalid amount — must be a positive whole number.',
   503: 'Amount overflow.',
   504: 'This wallet is suspended by the compliance provider. Rent keeps accruing and can be claimed once the suspension is lifted.',
   505: 'Income cannot be distributed until the share token is connected to the distributor.',
+  506: 'The distributor’s share count does not match the token’s supply cap.',
   // governance, shared by all five contracts
-  901: 'This wallet holds neither the admin nor the operator role on this contract.',
+  901: 'This wallet does not hold the role this action needs. The operator can stop a market; opening one takes the admin multisig.',
   902: 'There is no admin handover waiting to be accepted.',
 };
 

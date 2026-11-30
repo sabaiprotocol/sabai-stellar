@@ -72,9 +72,7 @@ describe('the admin console', () => {
       return call && { contractId: call.contractId, method: call.method };
     };
     expect(target('halt')).toEqual({ contractId: registry, method: 'pause' });
-    expect(target('open-sale')).toEqual({ contractId: assetSale, method: 'set_available' });
     expect(target('close-sale')).toEqual({ contractId: assetSale, method: 'set_available' });
-    expect(target('open-exchange')).toEqual({ contractId: exchange, method: 'set_available' });
     expect(target('pause-exchange')).toEqual({ contractId: exchange, method: 'set_available' });
     expect(target('force-cancel', '3')).toEqual({ contractId: exchange, method: 'close_order_by' });
     expect(target('deposit', '50')).toEqual({ contractId: rewards, method: 'deposit' });
@@ -106,12 +104,22 @@ describe('the admin console', () => {
 
   it('switches off the button for the state the contract is already in', () => {
     const live = state();
-    expect(button('open-sale').done?.(live)).toBe(true);
     expect(button('close-sale').done?.(live)).toBe(false);
-    expect(button('open-exchange').done?.(live)).toBe(false);
     expect(button('pause-exchange').done?.(live)).toBe(true);
     expect(button('halt').done?.(live)).toBe(false);
     expect(button('halt').done?.(state({ paused: true }))).toBe(true);
+  });
+
+  it('offers the operator no way to open a market', () => {
+    // Opening is the admin's since 0.2.1: the contracts refuse the operator
+    // with #901, so a button would only ever produce that refusal.
+    const opening = buttons.filter(({ button: b }) => {
+      const call = b.call(WHO, '');
+      if (call?.method !== 'set_available') return false;
+      return call.args.some((arg) => arg.toXDR('base64') === nativeToScVal(true).toXDR('base64'));
+    });
+    expect(opening).toEqual([]);
+    expect(ADMIN_ONLY.map((p) => p.title)).toContain('Open the sale or the market');
   });
 
   it('names a button by its action for the result line', () => {

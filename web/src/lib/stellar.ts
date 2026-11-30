@@ -72,6 +72,16 @@ export async function fetchOrders(): Promise<Order[]> {
   return tx.result;
 }
 
+/**
+ * Shares the exchange is holding for `address`: escrow from an order the
+ * operator force-closed while the registry would not let the seller receive
+ * shares. Theirs to collect with `withdraw_held`, and nobody else's.
+ */
+export async function fetchHeldShares(address: string): Promise<bigint> {
+  const tx = await exchangeClient().held({ seller: address });
+  return tx.result;
+}
+
 export interface ExchangeConfig {
   commissionBps: number;
   minRateStroops: bigint;
