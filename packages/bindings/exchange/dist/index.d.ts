@@ -116,6 +116,12 @@ export declare const Errors: {
     413: {
         message: string;
     };
+    /**
+     * Nothing is being held for this address from a force-closed order.
+     */
+    414: {
+        message: string;
+    };
 };
 /**
  * Named apart from each contract's own `Error` so the two never collide in
@@ -141,6 +147,14 @@ export declare const AccessError: {
     };
 };
 export interface Client {
+    /**
+     * Construct and simulate a held transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Shares held for `seller` from force-closed orders, waiting for
+     * `withdraw_held`.
+     */
+    held: ({ seller }: {
+        seller: string;
+    }, options?: MethodOptions) => Promise<AssembledTransaction<i128>>;
     /**
      * Construct and simulate a admin transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      */
@@ -265,18 +279,41 @@ export interface Client {
     pending_admin: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>;
     /**
      * Construct and simulate a set_available transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * Enable/disable trading. Admin or operator. Cancelling stays open either
-     * way, so a halted market never locks a seller's escrow in.
+     * Disable trading: admin or operator. Enable it: admin only.
+     *
+     * The same asymmetry as the registry's `pause` and `resume`. Stopping a
+     * market that turns out to be fine costs an hour; re-opening one the
+     * admin closed during an incident is exactly what a stolen hot key would
+     * be used for. Cancelling stays open either way, so a halted market never
+     * locks a seller's escrow in.
      */
     set_available: ({ caller, available }: {
         caller: string;
         available: boolean;
     }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
+     * Construct and simulate a withdraw_held transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Collect the shares held for you from force-closed orders. Signed by the
+     * seller, and the token still asks the registry about them, so this
+     * succeeds once they are eligible again and not before. The shares can go
+     * to nobody else: there is no entrypoint that sends them anywhere but
+     * their seller.
+     */
+    withdraw_held: ({ seller }: {
+        seller: string;
+    }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
+    /**
      * Construct and simulate a close_order_by transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      * Force-cancel any order. Admin or operator - the escrow returns to its
      * seller and can go nowhere else, so the worst a stolen hot key does here
      * is hand people their own shares back.
+     *
+     * If the registry will not let the seller receive shares - revoked,
+     * frozen, or the deployment halted - the order is still removed from the
+     * book, and the shares are held here in the seller's name until
+     * `withdraw_held`. Without that, a seller who lost eligibility would keep
+     * their slots in a book of `MAX_OPEN_ORDERS` for as long as they stayed
+     * ineligible, and enough of them would close the market to everyone else.
      */
     close_order_by: ({ caller, order_id }: {
         caller: string;
@@ -332,6 +369,7 @@ export declare class Client extends ContractClient {
     }): Promise<AssembledTransaction<T>>;
     constructor(options: ContractClientOptions);
     readonly fromJSON: {
+        held: (json: string) => AssembledTransaction<bigint>;
         admin: (json: string) => AssembledTransaction<string>;
         order: (json: string) => AssembledTransaction<Option<Order>>;
         fee_to: (json: string) => AssembledTransaction<string>;
@@ -352,6 +390,7 @@ export declare class Client extends ContractClient {
         payment_token: (json: string) => AssembledTransaction<string>;
         pending_admin: (json: string) => AssembledTransaction<Option<string>>;
         set_available: (json: string) => AssembledTransaction<null>;
+        withdraw_held: (json: string) => AssembledTransaction<null>;
         close_order_by: (json: string) => AssembledTransaction<null>;
         commission_bps: (json: string) => AssembledTransaction<number>;
         transfer_admin: (json: string) => AssembledTransaction<null>;

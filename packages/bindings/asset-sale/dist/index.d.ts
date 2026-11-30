@@ -250,8 +250,9 @@ export interface Client {
     pending_admin: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>;
     /**
      * Construct and simulate a set_available transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * Enable or disable new purchases. Admin or operator. Does not affect
-     * `sell`: closing the sale must never trap a holder who wants out.
+     * Disable new purchases: admin or operator. Enable them: admin only, so
+     * a stolen hot key cannot re-open a sale the admin closed. Does not
+     * affect `sell`: closing the sale must never trap a holder who wants out.
      */
     set_available: ({ caller, available }: {
         caller: string;

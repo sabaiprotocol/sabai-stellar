@@ -70,8 +70,8 @@ export declare const Errors: {
     };
     /**
      * A balance or the total supply would exceed i128. Unreachable at any
-     * real supply, checked because release-mode Rust wraps instead of
-     * trapping.
+     * real supply; checked so the failure carries this code rather than a
+     * bare trap.
      */
     206: {
         message: string;
@@ -104,6 +104,28 @@ export declare const Errors: {
      * The rewards hook is connected once and cannot be changed afterwards.
      */
     211: {
+        message: string;
+    };
+    /**
+     * The address offered as the rewards hook is not a distributor built for
+     * this token: it did not answer `share_token` with this contract.
+     */
+    212: {
+        message: string;
+    };
+    /**
+     * The rewards hook has to be connected before the shares are issued, so
+     * that no share ever moves without the distributor seeing it.
+     */
+    213: {
+        message: string;
+    };
+    /**
+     * `revoke_shares` was pointed at the treasury or at a protocol contract.
+     * Shares in a sale's inventory or an exchange's escrow are not that
+     * contract's own to confiscate.
+     */
+    214: {
         message: string;
     };
 };
@@ -349,19 +371,23 @@ export interface Client {
     /**
      * Construct and simulate a set_rewards_hook transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      * Connect the rewards distributor, which is then told about every
-     * balance change. Admin only, and only once.
+     * balance change. Admin only, only once, and only before the issuance.
+     *
+     * Before the issuance, because that is the only moment at which there is
+     * nothing to have missed: a distributor connected to shares already in
+     * holders' hands starts with no record of who holds what. Connected
+     * first, it sees the mint and every movement after it.
+     *
+     * The address is checked, not trusted. It has to answer `share_token`
+     * with this contract, which a mistyped address, an ordinary account or a
+     * distributor built for another asset cannot do. Without the check any of
+     * those would be wired in for good and every transfer would fail on it.
      *
      * Once, because the distributor's accounting is sound only if it has seen
      * every movement of shares since it started counting. A hook that could
      * be detached and re-attached would leave a window in which shares move
      * unobserved, and whoever moved them could be paid twice for the rounds
-     * either side of it. A distributor that needs replacing is upgraded in
-     * place, behind the same 2-of-3, and keeps its address.
-     *
-     * The cost is that a transfer now depends on the distributor answering.
-     * It is the same admin that controls both contracts, and the distributor
-     * refuses to take a round until it is connected here, so the two cannot
-     * be half set up without that being visible.
+     * either side of it. A distributor that needs replacing is upgraded
      */
     set_rewards_hook: ({ hook }: {
         hook: string;

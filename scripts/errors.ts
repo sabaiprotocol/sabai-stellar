@@ -10,6 +10,7 @@
  */
 import { AccessError, Errors as SaleErrors } from '@sabai/bindings-asset-sale';
 import { Errors as ExchangeErrors } from '@sabai/bindings-exchange';
+import { Errors as RegistryErrors } from '@sabai/bindings-registry';
 import { Errors as RewardsErrors } from '@sabai/bindings-rewards';
 import { Errors as TokenErrors } from '@sabai/bindings-share-token';
 
@@ -33,6 +34,10 @@ export const ERR = {
   access: {
     /** The caller holds neither the admin nor the operator role. */
     NotAuthorized: errorCode(AccessError, 'NotAuthorized'),
+  },
+  registry: {
+    /** The freeze list is for investors: a protocol contract cannot be put on it. */
+    ProtocolContract: errorCode(RegistryErrors, 'ProtocolContract'),
   },
   sale: {
     /** The registry does not clear the buyer - which is also what a halt looks like. */

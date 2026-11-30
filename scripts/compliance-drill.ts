@@ -191,6 +191,27 @@ async function main(): Promise<void> {
     `the suspension of ${holder.publicKey()}`,
     `the KYC provider calling compliance-registry.unfreeze for ${holder.publicKey()}`,
     async () => {
+      // The freeze list reaches investors and stops there. Freezing the
+      // exchange would lock every seller's escrow, and freezing the sale would
+      // stop every purchase: a halt of the deployment by the KYC vendor's key.
+      for (const [name, contractId] of [
+        ['the exchange', d.contracts.exchange],
+        ['the sale', d.contracts.assetSale],
+      ] as const) {
+        await mustFail(
+          `the KYC provider freezing ${name}`,
+          () =>
+            as(
+              provider,
+              d.contracts.registry,
+              'freeze',
+              providerScVal,
+              Address.fromString(contractId).toScVal(),
+            ),
+          ERR.registry.ProtocolContract,
+        );
+      }
+
       await as(provider, d.contracts.registry, 'freeze', providerScVal, holderScVal);
       await mustFail(
         'a suspended holder listing their shares',

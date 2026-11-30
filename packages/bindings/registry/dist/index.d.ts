@@ -30,6 +30,14 @@ export declare const Errors: {
     103: {
         message: string;
     };
+    /**
+     * The address was admitted as a protocol contract. The freeze list is for
+     * investors; halting the sale or the exchange is the admin's and the
+     * operator's decision, through `pause`, not the KYC provider's.
+     */
+    104: {
+        message: string;
+    };
 };
 /**
  * Named apart from each contract's own `Error` so the two never collide in
@@ -83,6 +91,11 @@ export interface Client {
      * `revoke` says the KYC decision no longer stands and re-admission means
      * verifying again; `freeze` says the decision stands but the address is
      * blocked, and lifting it is a single call with no re-verification.
+     *
+     * Investors only. A protocol contract is refused: freezing the exchange
+     * would lock every seller's escrow and freezing the sale would stop every
+     * purchase, and that is a halt of the deployment, which belongs to the
+     * admin and the operator (`pause`), not to the KYC vendor's key.
      */
     freeze: ({ provider, user }: {
         provider: string;
@@ -115,9 +128,12 @@ export interface Client {
     resume: (options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
      * Construct and simulate a revoke transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-     * Withdraw an investor's eligibility - a sanctions hit, an expired
-     * re-verification, a closed account. Shares already held are untouched;
-     * what stops is the ability to receive or move them.
+     * Withdraw an investor's eligibility - an expired re-verification, a
+     * closed account, a KYC decision that no longer stands. Shares already
+     * held are untouched; what stops is the ability to receive or move them.
+     *
+     * It does not stop income already earned being claimed. For a sanctions
+     * hit, where the holder must not be paid either, use `freeze`.
      */
     revoke: ({ provider, user }: {
         provider: string;
@@ -127,6 +143,10 @@ export interface Client {
      * Construct and simulate a allowed transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
      * May this address hold shares? The question every token transfer asks,
      * and the single point the halt and the freeze list act through.
+     *
+     * Every movement of shares lands here, so this is also what keeps the
+     * registry's own instance alive: an asset traded daily while nobody is
+     * being admitted or revoked would otherwise let it run out.
      */
     allowed: ({ addr }: {
         addr: string;
@@ -162,6 +182,7 @@ export interface Client {
     }, options?: MethodOptions) => Promise<AssembledTransaction<null>>;
     /**
      * Construct and simulate a participant transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * Admitted as protocol infrastructure rather than as an investor.
      */
     participant: ({ addr }: {
         addr: string;
@@ -206,6 +227,11 @@ export interface Client {
      * exchange holding escrow, the address unsold inventory is withdrawn to.
      * Admin only, and separate from the investor list on purpose: the admin
      * must not be able to admit investors.
+     *
+     * Admitting an address also lifts any freeze on it. The provider cannot
+     * freeze a participant, so without this an address frozen first and
+     * admitted second would be the one participant only the provider could
+     * release.
      */
     set_participant: ({ addr, allowed }: {
         addr: string;

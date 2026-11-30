@@ -57,6 +57,14 @@ export declare const Errors: {
     505: {
         message: string;
     };
+    /**
+     * `total_shares` is not the share token's supply cap. Every round is
+     * divided by this number, so a smaller one would promise holders more
+     * than was deposited.
+     */
+    506: {
+        message: string;
+    };
 };
 /**
  * Named apart from each contract's own `Error` so the two never collide in
@@ -216,6 +224,8 @@ export interface Client {
     outstanding: (options?: MethodOptions) => Promise<AssembledTransaction<i128>>;
     /**
      * Construct and simulate a share_token transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+     * The token whose holders this contract pays. Reads storage and calls
+     * nothing, so the token can ask it while connecting the hook.
      */
     share_token: (options?: MethodOptions) => Promise<AssembledTransaction<string>>;
     /**

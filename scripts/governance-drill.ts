@@ -234,7 +234,7 @@ async function main(): Promise<void> {
   console.log('\n4/6 What the hot key cannot reach');
   // Each call below is one the ADMIN could make right now and that changes
   // nothing when it lands: the same price, the same operator, one stroop back
-  // to the admin's own account, one share from inventory into custody. That is
+  // to the admin's own account, one share of inventory to the admin. That is
   // deliberate. Simulation runs authorization in recording mode, so a call
   // that would fail for any other reason fails there instead and proves
   // nothing about who signed it. These can only fail on the signature.
@@ -251,9 +251,12 @@ async function main(): Promise<void> {
       nativeToScVal(1n, { type: 'i128' }),
     ]),
   );
-  await mustFailForLackOfAuthority('the operator confiscating shares', () =>
-    asOperator(d.contracts.shareToken, 'revoke_shares', [
-      Address.fromString(d.contracts.assetSale).toScVal(),
+  // Not `revoke_shares` against the sale: the token refuses to confiscate from
+  // a protocol contract whoever signs, so that call would prove nothing about
+  // the operator. Inventory leaves through the sale's own `withdraw_shares`.
+  await mustFailForLackOfAuthority('the operator withdrawing unsold inventory', () =>
+    asOperator(d.contracts.assetSale, 'withdraw_shares', [
+      adminScVal,
       nativeToScVal(1n, { type: 'i128' }),
     ]),
   );
@@ -276,29 +279,57 @@ async function main(): Promise<void> {
     ERR.token.AlreadyIssued,
   );
 
-  // What it CAN reach, so the role is not merely a name. The switch is flipped
-  // away from wherever it stands and back, so a sale that was closed when the
-  // drill started is closed again when it ends.
+  // What it CAN reach, so the role is not merely a name - and where that
+  // stops. The operator closes the sale with one hot signature. It cannot
+  // open it: a stolen hot key must not be able to restart a sale the admin
+  // stopped, so opening costs a quorum, the same asymmetry as halt and resume.
+  // A sale that was open when the drill started is open again when it ends.
   const wasAvailable = await read(d.contracts.assetSale, 'available');
   if (typeof wasAvailable !== 'boolean') {
     throw new Error('asset-sale.available() did not return a boolean');
   }
-  const setAvailable = (available: boolean) =>
+  const operatorSets = (available: boolean) =>
     asOperator(d.contracts.assetSale, 'set_available', [operatorScVal, nativeToScVal(available)]);
+  const adminOpens = () =>
+    asAdmin(d.contracts.assetSale, 'set_available', [adminScVal, nativeToScVal(true)]);
   await withRestore(
     `the sale switch (it was ${wasAvailable ? 'open' : 'closed'})`,
-    `the operator calling asset-sale.set_available(${wasAvailable}) from /admin`,
+    wasAvailable
+      ? 'npm run admin -- open-sale'
+      : 'the operator calling asset-sale.set_available(false) from /admin',
     async () => {
-      fees.record('set_available (operator)', await setAvailable(!wasAvailable));
-      if ((await read(d.contracts.assetSale, 'available')) !== !wasAvailable) {
-        throw new Error('the operator could not switch the sale');
+      if (wasAvailable) {
+        fees.record('set_available(false) (operator)', await operatorSets(false));
+        if ((await read(d.contracts.assetSale, 'available')) !== false) {
+          throw new Error('the operator could not close the sale');
+        }
+        console.log('  closed with one hot signature');
       }
-      await setAvailable(wasAvailable);
-      console.log('  it can still open and close the sale, which is the whole job');
+      await mustFail(
+        'the operator re-opening the sale',
+        () => operatorSets(true),
+        ERR.access.NotAuthorized,
+      );
+      if ((await read(d.contracts.assetSale, 'available')) !== false) {
+        throw new Error("the sale opened on the operator's signature");
+      }
+      if (wasAvailable) {
+        fees.record(
+          `set_available(true) (${ADMIN_QUORUM}/${ADMIN_SIGNER_COUNT})`,
+          await adminOpens(),
+        );
+        if ((await read(d.contracts.assetSale, 'available')) !== true) {
+          throw new Error('the admin could not re-open the sale');
+        }
+        console.log(`  re-opened only by ${ADMIN_QUORUM} of ${ADMIN_SIGNER_COUNT} cold signatures`);
+      } else {
+        console.log('  the sale was closed when the drill started and has been left closed');
+      }
     },
     async () => {
       if ((await read(d.contracts.assetSale, 'available')) === wasAvailable) return;
-      await setAvailable(wasAvailable);
+      if (wasAvailable) await adminOpens();
+      else await operatorSets(false);
       if ((await read(d.contracts.assetSale, 'available')) !== wasAvailable) {
         throw new Error('the sale switch did not go back');
       }
@@ -379,7 +410,9 @@ async function main(): Promise<void> {
   console.log(
     `  admin      ${ADMIN_QUORUM}-of-${ADMIN_SIGNER_COUNT}, enforced by the account's thresholds`,
   );
-  console.log('  operator   can halt, switch markets and distribute rent, and nothing else');
+  console.log(
+    '  operator   can halt, close markets and distribute rent, and cannot re-open either',
+  );
   console.log('  handover   naming a successor changes nothing until it accepts');
   console.log('  upgrade    reachable only by a quorum, and it preserves storage');
   fees.print();

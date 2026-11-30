@@ -23,6 +23,7 @@
   "dependencies": {
     "@sabai/bindings-asset-sale": "*",
     "@sabai/bindings-exchange": "*",
+    "@sabai/bindings-registry": "*",
     "@sabai/bindings-rewards": "*",
     "@sabai/bindings-share-token": "*",
     "@stellar/stellar-sdk": "^16.2.0",

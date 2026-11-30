@@ -268,8 +268,9 @@ export interface Client {
 
   /**
    * Construct and simulate a set_available transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-   * Enable or disable new purchases. Admin or operator. Does not affect
-   * `sell`: closing the sale must never trap a holder who wants out.
+   * Disable new purchases: admin or operator. Enable them: admin only, so
+   * a stolen hot key cannot re-open a sale the admin closed. Does not
+   * affect `sell`: closing the sale must never trap a holder who wants out.
    */
   set_available: ({caller, available}: {caller: string, available: boolean}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
 
@@ -361,7 +362,7 @@ export class Client extends ContractClient {
         "AAAAAAAAALVXaGF0IHRoZSBwb29sIHBheXMgZm9yIGBhbW91bnRgIHNoYXJlcyByaWdodCBub3cuIGBzZWxsYCBjYWxscyB0aGlzIHNhbWUKZnVuY3Rpb24sIHNvIHRoZSBxdW90ZSBvbiBzY3JlZW4gY2Fubm90IGRyaWZ0IGZyb20gdGhlIGFtb3VudCBwYWlkLgpSb3VuZHMgZG93biwgc28gdGhlIHBvb2wgbmV2ZXIgb3ZlcnBheXMuAAAAAAAADWJ1eWJhY2tfcXVvdGUAAAAAAAABAAAAAAAAAAZhbW91bnQAAAAAAAsAAAABAAAACw==",
         "AAAAAAAAAAAAAAANcGF5bWVudF90b2tlbgAAAAAAAAAAAAABAAAAEw==",
         "AAAAAAAAAAAAAAANcGVuZGluZ19hZG1pbgAAAAAAAAAAAAABAAAD6AAAABM=",
-        "AAAAAAAAAIRFbmFibGUgb3IgZGlzYWJsZSBuZXcgcHVyY2hhc2VzLiBBZG1pbiBvciBvcGVyYXRvci4gRG9lcyBub3QgYWZmZWN0CmBzZWxsYDogY2xvc2luZyB0aGUgc2FsZSBtdXN0IG5ldmVyIHRyYXAgYSBob2xkZXIgd2hvIHdhbnRzIG91dC4AAAANc2V0X2F2YWlsYWJsZQAAAAAAAAIAAAAAAAAABmNhbGxlcgAAAAAAEwAAAAAAAAAJYXZhaWxhYmxlAAAAAAAAAQAAAAA=",
+        "AAAAAAAAAM9EaXNhYmxlIG5ldyBwdXJjaGFzZXM6IGFkbWluIG9yIG9wZXJhdG9yLiBFbmFibGUgdGhlbTogYWRtaW4gb25seSwgc28KYSBzdG9sZW4gaG90IGtleSBjYW5ub3QgcmUtb3BlbiBhIHNhbGUgdGhlIGFkbWluIGNsb3NlZC4gRG9lcyBub3QKYWZmZWN0IGBzZWxsYDogY2xvc2luZyB0aGUgc2FsZSBtdXN0IG5ldmVyIHRyYXAgYSBob2xkZXIgd2hvIHdhbnRzIG91dC4AAAAADXNldF9hdmFpbGFibGUAAAAAAAACAAAAAAAAAAZjYWxsZXIAAAAAABMAAAAAAAAACWF2YWlsYWJsZQAAAAAAAAEAAAAA",
         "AAAAAAAAAC9UaGUgcGxhdGZvcm0ncyBjdXQsIGluIGJhc2lzIHBvaW50cyAoMjAwID0gMiUpLgAAAAAOY29tbWlzc2lvbl9icHMAAAAAAAAAAAABAAAABA==",
         "AAAAAAAAAAAAAAAOdHJhbnNmZXJfYWRtaW4AAAAAAAEAAAAAAAAACW5ld19hZG1pbgAAAAAAABMAAAAA",
         "AAAAAAAAAI5QdWxsIHVuc29sZCBzaGFyZXMgYmFjayBvdXQgb2YgdGhlIGNvbnRyYWN0LiBBZG1pbiBvbmx5LiBgdG9gIHN0aWxsIGhhcwp0byBiZSBhZG1pdHRlZCBieSB0aGUgcmVnaXN0cnksIHNvIHRoZSBnYXRlIGFwcGxpZXMgdG8gdGhlIGlzc3VlciB0b28uAAAAAAAPd2l0aGRyYXdfc2hhcmVzAAAAAAIAAAAAAAAAAnRvAAAAAAATAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAA",

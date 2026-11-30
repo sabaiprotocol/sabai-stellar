@@ -374,7 +374,7 @@ export interface Env {
   /** The three keys listed as signers. Any two of them make a quorum. */
   adminSignerSecrets: string[];
   /**
-   * Hot key for the day-to-day switches: halt, open and close the markets,
+   * Hot key for the day-to-day switches: halt, close the markets,
    * distribute a rent round. Cannot move shares, reprice, or promote itself.
    * This is the key the admin panel expects in Freighter.
    */

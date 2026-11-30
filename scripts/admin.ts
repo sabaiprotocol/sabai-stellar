@@ -174,6 +174,19 @@ async function main(): Promise<void> {
       method: 'pause',
       args: () => [Address.fromString(admin.adminPublic).toScVal()],
     },
+    // Closing a market is the operator's, from /admin. Opening one is not: it
+    // costs a quorum, so a stolen hot key cannot restart what the admin
+    // stopped. These two are the only way to open.
+    'open-sale': {
+      on: [target('assetSale')],
+      method: 'set_available',
+      args: () => [Address.fromString(admin.adminPublic).toScVal(), nativeToScVal(true)],
+    },
+    'open-exchange': {
+      on: [target('exchange')],
+      method: 'set_available',
+      args: () => [Address.fromString(admin.adminPublic).toScVal(), nativeToScVal(true)],
+    },
     'set-price': {
       on: [target('assetSale')],
       method: 'set_price',
@@ -202,8 +215,10 @@ async function main(): Promise<void> {
     // is what keeps a holder earning from the ledger they bought on without
     // anybody calling `settle`, and the distributor refuses a rent round
     // (#505) until it is wired. `deploy` does this itself; the command exists
-    // for a token upgraded into having the hook. It is set ONCE - see the
-    // check before sending, below. One contract, not two: the markets no
+    // for a token deployed without one and not yet issued: the token refuses
+    // a hook once shares exist (#213), and refuses an address that is not a
+    // distributor built for it (#212). It is set ONCE - see the check before
+    // sending, below. One contract, not two: the markets no
     // longer know the distributor exists.
     'set-rewards-hook': {
       on: [target('shareToken')],

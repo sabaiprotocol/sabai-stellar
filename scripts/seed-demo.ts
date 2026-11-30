@@ -268,8 +268,8 @@ async function main(): Promise<void> {
   const price = (await view(rpcServer, source, d.contracts.assetSale, 'price')) as bigint;
   if (wanted > 0n && (await view(rpcServer, source, d.contracts.assetSale, 'available')) !== true) {
     throw new Error(
-      'The primary sale is closed, so every purchase would be refused. Open it first: the ' +
-        'operator calls asset-sale.set_available(true) from /admin.',
+      'The primary sale is closed, so every purchase would be refused. Open it first: ' +
+        '`npm run admin -- open-sale` (opening needs the admin quorum).',
     );
   }
   const plan = wanted > 0n ? planFor(wanted, maxSharesPerWallet(price)) : [];

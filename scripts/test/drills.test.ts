@@ -34,6 +34,7 @@ describe('contract error codes', () => {
     // bindings change with it and this is the one place that says so.
     assert.deepEqual(ERR, {
       access: { NotAuthorized: 901 },
+      registry: { ProtocolContract: 104 },
       sale: { NotWhitelisted: 306 },
       exchange: { NotWhitelisted: 408 },
       rewards: { HolderFrozen: 504 },
