@@ -1,7 +1,7 @@
 {
   "network": "testnet",
   "protocolVersion": 30,
-  "updatedAt": "2026-11-29T20:55:57.114Z",
+  "updatedAt": "2026-11-30T00:07:41.194Z",
   "asset": {
     "name": "Sabai Lagoon Residence No. 1",
     "symbol": "SLR1",
@@ -38,11 +38,11 @@
     "rewards": "https://stellar.expert/explorer/testnet/contract/CCEH6S5P7T2JZDD5EIDKEL3ZAYVPVHD4JFYRLXSVNPXYAB2D775RWPSN"
   },
   "wasmHashes": {
-    "registry": "4a292e10914ff7ace562475ac3d59c28b6d7a46318f69d22ed0837ed48a5a8c7",
-    "shareToken": "8eb7855b6d2f0978ce6a09be6d262c301bb00bc3ca25e5f5150e0431293bb2e6",
-    "assetSale": "42610b23648a758aa890c58bc4025941373e297a52940dd48f6b4916c31e1ce9",
-    "exchange": "e469f81e7fa8353a6fb69fe372121339ce1bcb492f8665b06d7016348f460f3c",
-    "rewards": "5d4a8c3503d3a8e2f4ff57b9f1dc129b49f7c3cdf34ac41b13cd328dafec55cb"
+    "registry": "ba4ab4c15af07027aba34c57c6bbc4eabc315dfdfbd2a20047b2c6ac9202f67d",
+    "shareToken": "8862d6645c1fda53703d835ff7241e92a8d7af09fac168b1e19e7de4ec90bf93",
+    "assetSale": "527e287176fca276983d7d6f99f739789f79fbd8ae2b18bcb56f43926194fb56",
+    "exchange": "f502035c5cba923d9efdcb16aeb7ba627fae6ecbe767ed1dd1a8088c8be03c8a",
+    "rewards": "1290825bc8ee44d7bb25f56391e032d4f466cda3b250739c6cdcfd7811f196c8"
   },
   "exchange": {
     "commissionBps": 200,
@@ -50,10 +50,10 @@
     "maxRateStroops": "2000000000"
   },
   "wasmCommits": {
-    "registry": "fd101d820950d70683fd2578ec0c117c4fe3615e",
-    "shareToken": "fd101d820950d70683fd2578ec0c117c4fe3615e",
-    "assetSale": "fd101d820950d70683fd2578ec0c117c4fe3615e",
-    "exchange": "fd101d820950d70683fd2578ec0c117c4fe3615e",
-    "rewards": "fd101d820950d70683fd2578ec0c117c4fe3615e"
+    "registry": "c6b56a7c5d51d323503978df7790cb3fda1f91d2",
+    "shareToken": "c6b56a7c5d51d323503978df7790cb3fda1f91d2",
+    "assetSale": "c6b56a7c5d51d323503978df7790cb3fda1f91d2",
+    "exchange": "c6b56a7c5d51d323503978df7790cb3fda1f91d2",
+    "rewards": "c6b56a7c5d51d323503978df7790cb3fda1f91d2"
   }
 }
