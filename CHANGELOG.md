@@ -15,6 +15,9 @@ No contract changes: the deployed wasm and its hashes are the same.
   its report.
 - **`css-what` 8.1.0 and `semver` 7.8.6**, through `overrides`, close four npm
   advisories. The packages that use them still ask for vulnerable versions.
+- **`axios` 1.22.0 and `domutils` 4.1.2**, the same way, close six more that were
+  published on 22 December 2026. `axios` is what the Stellar SDK makes its
+  requests with; `domutils` is used only to build the icon sprite.
 - **Three `serde_json` advisories are passed over for now**, with the reason in
   [`.cargo/audit.toml`](.cargo/audit.toml). The crate runs only while the
   contracts are being compiled, but the fixed version changes the bytes of
