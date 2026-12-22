@@ -18,6 +18,10 @@ No contract changes: the deployed wasm and its hashes are the same.
 - **`axios` 1.22.0 and `domutils` 4.1.2**, the same way, close six more that were
   published on 22 December 2026. `axios` is what the Stellar SDK makes its
   requests with; `domutils` is used only to build the icon sprite.
+- **`@stellar/stellar-sdk` 16.4.1**, which knows the protocol 30 types. With
+  16.3.1 `getLatestLedger()` failed on testnet with an XDR read error. Nothing
+  here calls it, but the SDK does, to sign authorization entries and to read an
+  asset balance.
 - **Three `serde_json` advisories are passed over for now**, with the reason in
   [`.cargo/audit.toml`](.cargo/audit.toml). The crate runs only while the
   contracts are being compiled, but the fixed version changes the bytes of
