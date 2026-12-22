@@ -33,11 +33,19 @@ jobs:
       - run: npm ci --ignore-scripts
 
       # `npm outdated` exits 1 whenever anything is behind, which is the
-      # normal case for a report, so its status is not the job's.
+      # normal case for a report, so its status is not the job's. The default
+      # shell is `bash -e`, so the status has to be caught, not ignored. When
+      # npm itself fails it exits 1 as well, and that does fail the job.
       - name: npm outdated
         run: |
           set -uo pipefail
-          report=$(npm outdated --workspaces --include-workspace-root 2>&1)
+          status=0
+          report=$(npm outdated --workspaces --include-workspace-root 2>&1) || status=$?
+          if [ "${status}" -gt 1 ] || grep -q '^npm error' <<<"${report}"; then
+            echo "${report}"
+            echo "::error::npm outdated failed"
+            exit 1
+          fi
           {
             echo '## npm outdated'
             echo
