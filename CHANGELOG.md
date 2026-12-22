@@ -6,6 +6,20 @@ hashes of the version deployed now are in
 [`deployments/testnet.json`](deployments/testnet.json), and earlier ones in that
 file's history.
 
+## Unreleased
+
+No contract changes: the deployed wasm and its hashes are the same.
+
+- **The weekly `dependencies` report works.** It stopped at `npm outdated`,
+  which exits 1 whenever a package is behind, so no scheduled run ever wrote
+  its report.
+- **`css-what` 8.1.0 and `semver` 7.8.6**, through `overrides`, close four npm
+  advisories. The packages that use them still ask for vulnerable versions.
+- **Three `serde_json` advisories are passed over for now**, with the reason in
+  [`.cargo/audit.toml`](.cargo/audit.toml). The crate runs only while the
+  contracts are being compiled, but the fixed version changes the bytes of
+  `share_token.wasm`. It will be raised with the next contract upgrade.
+
 ## 0.2.1
 
 A second review, run after 0.2.0 was released, went through the contracts again

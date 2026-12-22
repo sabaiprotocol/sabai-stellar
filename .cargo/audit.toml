@@ -1,11 +1,12 @@
 # Advisories `cargo audit` is told to pass over, each with the reason.
 #
-# Both crates below reach this workspace only through soroban-env-host, the
-# host the SDK embeds to run contract tests. Neither is in the dependency graph
-# of the contracts built for wasm32v1-none (`cargo tree --workspace --target
-# wasm32v1-none -e normal -i <crate>` prints nothing), so neither is in any
-# deployed wasm. The versions are pinned by soroban-sdk 30.0.0 and cannot be
-# raised from here; drop an entry when an SDK release moves past it.
+# The first two crates below reach this workspace only through
+# soroban-env-host, the host the SDK embeds to run contract tests. Neither is
+# in the dependency graph of the contracts built for wasm32v1-none (`cargo tree
+# --workspace --target wasm32v1-none -e normal -i <crate>` prints nothing), so
+# neither is in any deployed wasm. The versions are pinned by soroban-sdk
+# 30.0.0 and cannot be raised from here; drop an entry when an SDK release
+# moves past it.
 [advisories]
 ignore = [
     # crypto-bigint 0.5.5: timing variability. Test host only, via k256.
@@ -13,4 +14,18 @@ ignore = [
     # curve25519-dalek 4.1.3: AVX-512 backend bug. Test host only, via
     # ed25519-dalek.
     "RUSTSEC-2026-0620",
+
+    # serde_json 1.0.154: a stack overflow on deeply nested input, a non-UTF-8
+    # error message, and RawValue read from a Map without validation.
+    #
+    # This one can be raised, and is held back on purpose. It runs only on the
+    # machine that builds the contracts, inside soroban-sdk's macros and build
+    # scripts, on this repository's own source; it is not linked into the
+    # wasm. But 1.0.157 changes the bytes of share_token.wasm, so taking it
+    # alone would make the published source stop matching testnet.
+    # Drop all three with the next contract upgrade: run
+    # `cargo update -p serde_json` before building the wasm for it.
+    "RUSTSEC-2026-0649",
+    "RUSTSEC-2026-0650",
+    "RUSTSEC-2026-0659",
 ]
