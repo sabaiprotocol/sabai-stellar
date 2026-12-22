@@ -29,7 +29,9 @@
   "//overrides": "Transitive advisories that upstream still pins to a vulnerable version. Drop each entry once the parent ships the fix on its own.",
   "overrides": {
     "axios": "^1.20.0",
+    "css-what": "^8.1.0",
     "postcss": "^8.5.25",
+    "semver": "^7.8.6",
     "sharp": "^0.35.3",
     "svg-sprite": {
       "brace-expansion": "^1.1.17"
