@@ -9,7 +9,7 @@ import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useActivity } from '@/hooks/useChainData';
 import { type ActivityRecord, batchNotice } from '@/lib/events';
-import { formatDateTime, formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
+import { formatDateTime, formatPayment, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './TransactionsView.module.scss';
 
@@ -74,7 +74,7 @@ function isListing(kind: ActivityRecord['kind']): boolean {
 }
 
 function unitPrice(r: ActivityRecord): string {
-  return r.priceStroops === null ? '—' : `${stroopsToXlm(r.priceStroops)} XLM`;
+  return r.priceStroops === null ? '—' : `${formatPayment(r.priceStroops)}`;
 }
 
 function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
@@ -96,7 +96,7 @@ function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
         shares,
         unitPrice(r),
         <span key='total' className={styles.out}>
-          −{formatXlm(r.stroops)} XLM
+          −{formatPayment(r.stroops)}
         </span>,
         hash,
         date,
@@ -115,7 +115,7 @@ function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
         shares,
         unitPrice(r),
         <span key='total' className={styles.in}>
-          +{formatXlm(r.stroops)} XLM
+          +{formatPayment(r.stroops)}
         </span>,
         hash,
         date,
@@ -131,7 +131,7 @@ function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
           Rewards
         </Badge>,
         <span key='amount' className={styles.in}>
-          +{formatXlm(r.stroops)} XLM
+          +{formatPayment(r.stroops)}
         </span>,
         hash,
         date,
@@ -151,7 +151,7 @@ function rowFor(r: ActivityRecord, tab: TabValue): TableRow {
       </Badge>,
       listed ? shares : '—',
       listed ? unitPrice(r) : '—',
-      listed ? `${formatXlm(r.stroops)} XLM` : '—',
+      listed ? `${formatPayment(r.stroops)}` : '—',
       <Badge key='status' tone={open ? 'orange' : 'gray'}>
         {open ? 'Open' : 'Closed'}
       </Badge>,
@@ -170,18 +170,18 @@ function summaryFor(tab: TabValue, rows: ActivityRecord[]) {
       return [
         { label: 'Purchases', value: String(rows.length) },
         { label: 'Shares bought', value: shares.toString() },
-        { label: 'Total spent', value: `${formatXlm(value)} XLM` },
+        { label: 'Total spent', value: `${formatPayment(value)}` },
       ];
     case 'sell':
       return [
         { label: 'Sells', value: String(rows.length) },
         { label: 'Shares sold', value: shares.toString() },
-        { label: 'Total received', value: `${formatXlm(value)} XLM` },
+        { label: 'Total received', value: `${formatPayment(value)}` },
       ];
     case 'claim':
       return [
         { label: 'Claims', value: String(rows.length) },
-        { label: 'Rewards received', value: `${formatXlm(value)} XLM` },
+        { label: 'Rewards received', value: `${formatPayment(value)}` },
       ];
     default:
       return [

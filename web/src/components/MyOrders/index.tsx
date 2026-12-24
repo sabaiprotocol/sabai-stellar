@@ -6,8 +6,9 @@ import { TxLink } from '@/components/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Notice } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
+import { PAYMENT_ASSET } from '@/config/deployment';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
-import { formatDate, formatXlm, ledgerTime, stroopsToXlm } from '@/lib/format';
+import { formatDate, formatPayment, ledgerTime, stroopsToAmount } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './MyOrders.module.scss';
 
@@ -49,7 +50,7 @@ export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore }: Pro
             title: 'Price for 1 share',
             value: (
               <>
-                <span>{stroopsToXlm(order.rate)}</span> XLM
+                <span>{stroopsToAmount(order.rate)}</span> {PAYMENT_ASSET.code}
               </>
             ),
           },
@@ -93,7 +94,7 @@ export function MyOrders({ orders, onSellMore, onOpenDetails, canSellMore }: Pro
                 <div className={styles.cost}>
                   <h2 className={styles.costTitle}>{DEMO_ASSET.name}</h2>
                   <div className={styles.costAmount}>
-                    {formatXlm(order.rate * order.remaining)} XLM
+                    {formatPayment(order.rate * order.remaining)}
                   </div>
                 </div>
                 <p className={styles.location}>

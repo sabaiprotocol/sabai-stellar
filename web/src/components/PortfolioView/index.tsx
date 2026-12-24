@@ -18,6 +18,7 @@ import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
+import { PAYMENT_ASSET } from '@/config/deployment';
 import {
   readFailure,
   useHeldShares,
@@ -27,7 +28,7 @@ import {
 } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { exchangeCall, rewardsCall } from '@/lib/calls';
-import { formatAmount, formatXlm, shortAddress } from '@/lib/format';
+import { formatAmount, formatPayment, formatStroops, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './PortfolioView.module.scss';
 
@@ -39,7 +40,7 @@ const TABS: { label: string; value: TabValue }[] = [
 
 /** What the two income calls did, in the words of the confirmation. */
 const REWARDS_DONE: Record<'claim' | 'settle', string> = {
-  claim: 'Income claimed — the XLM is in your wallet.',
+  claim: `Income claimed — the ${PAYMENT_ASSET.code} is in your wallet.`,
   settle: 'Your shares are on the distributor’s books and earn from the next round.',
 };
 
@@ -135,7 +136,7 @@ export function PortfolioView() {
   // and so are shares held from an order the operator cancelled.
   const position = owned + escrowed + held;
   const pct = (Number((position * 10_000n) / TOTAL_SHARES) / 100).toFixed(2);
-  const positionValue = sale ? formatXlm(sale.priceStroops * position) : null;
+  const positionValue = sale ? formatPayment(sale.priceStroops * position) : null;
   const claimable = rewards?.claimable ?? 0n;
   /**
    * Shares in the WALLET that the distributor is not counting - which is what
@@ -169,7 +170,7 @@ export function PortfolioView() {
       title: 'Earned',
       value: (
         <>
-          <span>{rewards ? formatXlm(rewards.earned) : '…'}</span> XLM
+          <span>{rewards ? formatStroops(rewards.earned) : '…'}</span> {PAYMENT_ASSET.code}
         </>
       ),
     },
@@ -178,7 +179,7 @@ export function PortfolioView() {
       title: 'Claimed',
       value: (
         <>
-          <span>{rewards ? formatXlm(rewards.claimed) : '…'}</span> XLM
+          <span>{rewards ? formatStroops(rewards.claimed) : '…'}</span> {PAYMENT_ASSET.code}
         </>
       ),
     },
@@ -187,7 +188,7 @@ export function PortfolioView() {
       title: 'Available for claim',
       value: (
         <>
-          <span>{rewards ? formatXlm(claimable) : '…'}</span> XLM
+          <span>{rewards ? formatStroops(claimable) : '…'}</span> {PAYMENT_ASSET.code}
         </>
       ),
     },
@@ -259,7 +260,7 @@ export function PortfolioView() {
             <div className={styles.cost}>
               <h2 className={styles.costTitle}>{DEMO_ASSET.name}</h2>
               {positionValue ? (
-                <div className={styles.costAmount}>{positionValue} XLM</div>
+                <div className={styles.costAmount}>{positionValue}</div>
               ) : (
                 <span className={`${styles.skeleton} ${styles.skeletonAmount}`} />
               )}
@@ -302,7 +303,8 @@ export function PortfolioView() {
               loading={rewardsTx.busy}
               disabled={rewardsTx.unresolved || claimable === 0n}
             >
-              {rewardsTx.label ?? `Claim ${rewards ? formatXlm(claimable) : '…'} XLM`}
+              {rewardsTx.label ??
+                `Claim ${rewards ? formatStroops(claimable) : '…'} ${PAYMENT_ASSET.code}`}
             </Button>
           )}
           {notEarning > 0n && (

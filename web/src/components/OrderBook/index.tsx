@@ -10,7 +10,7 @@ import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useOrders } from '@/hooks/useChainData';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
-import { formatDate, formatXlm, ledgerTime, shortAddress, stroopsToXlm } from '@/lib/format';
+import { formatDate, formatPayment, ledgerTime, shortAddress } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './OrderBook.module.scss';
 
@@ -49,8 +49,8 @@ export function OrderBook() {
           </span>
         ),
         `${o.remaining} of ${o.amount} ${DEMO_ASSET.symbol}`,
-        `${stroopsToXlm(o.rate)} XLM`,
-        `${formatXlm(o.rate * o.remaining)} XLM`,
+        `${formatPayment(o.rate)}`,
+        `${formatPayment(o.rate * o.remaining)}`,
         <Badge key='status' tone={partial ? 'orange' : 'green'}>
           {partial ? 'Partially filled' : 'Open'}
         </Badge>,

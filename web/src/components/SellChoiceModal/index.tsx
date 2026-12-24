@@ -4,7 +4,7 @@ import { Modal } from '@/components/UI/Modal';
 import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/hooks/useChainData';
-import { formatBps, formatXlm, stroopsToXlm } from '@/lib/format';
+import { formatBps, formatPayment } from '@/lib/format';
 import styles from './SellChoiceModal.module.scss';
 
 export type SellRoute = 'buyback' | 'market';
@@ -49,13 +49,13 @@ export function SellChoiceModal({ owned, onPick, onClose }: Props) {
           <span className={styles.optionHead}>
             <span className={styles.optionTitle}>Sell back instantly</span>
             <span className={styles.optionPrice}>
-              {buybackPerShare !== null ? `${stroopsToXlm(buybackPerShare)} XLM / share` : '…'}
+              {buybackPerShare !== null ? `${formatPayment(buybackPerShare)} / share` : '…'}
             </span>
           </span>
           <span className={styles.optionText}>
             The issuer buys your shares back {sale ? formatBps(sale.buybackDiscountBps) : '…'}%
             below the primary price — one transaction, no waiting for a counterparty.{' '}
-            {pool !== null && `Pool holds ${formatXlm(pool)} XLM.`}
+            {pool !== null && `Pool holds ${formatPayment(pool)}.`}
             {poolEmpty && ' Not enough for a share right now.'}
           </span>
         </button>

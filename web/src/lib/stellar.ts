@@ -4,12 +4,12 @@ import { Client as RegistryClient } from '@sabai/bindings-registry';
 import { Client as RewardsClient } from '@sabai/bindings-rewards';
 import { Client as ShareTokenClient, type Terms } from '@sabai/bindings-share-token';
 import { rpc } from '@stellar/stellar-sdk';
-import deployment from '../../../deployments/testnet.json';
+import { DEPLOYMENT } from '../config/deployment';
 import { HORIZON_URL, NETWORK_PASSPHRASE, RPC_URL } from '../config/network';
 
 export { EXPLORER, FRIENDBOT_URL, HORIZON_URL, NETWORK_PASSPHRASE } from '../config/network';
 
-export const DEPLOYMENT = deployment;
+export { DEPLOYMENT };
 
 /**
  * Whether `/admin` opens for this wallet at all.
@@ -49,19 +49,19 @@ export const rpcServer = once(() => new rpc.Server(RPC_URL));
 const network = { networkPassphrase: NETWORK_PASSPHRASE, rpcUrl: RPC_URL };
 
 export const saleClient = once(
-  () => new AssetSaleClient({ ...network, contractId: deployment.contracts.assetSale }),
+  () => new AssetSaleClient({ ...network, contractId: DEPLOYMENT.contracts.assetSale }),
 );
 const shareClient = once(
-  () => new ShareTokenClient({ ...network, contractId: deployment.contracts.shareToken }),
+  () => new ShareTokenClient({ ...network, contractId: DEPLOYMENT.contracts.shareToken }),
 );
 export const rewardsClient = once(
-  () => new RewardsClient({ ...network, contractId: deployment.contracts.rewards }),
+  () => new RewardsClient({ ...network, contractId: DEPLOYMENT.contracts.rewards }),
 );
 export const exchangeClient = once(
-  () => new ExchangeClient({ ...network, contractId: deployment.contracts.exchange }),
+  () => new ExchangeClient({ ...network, contractId: DEPLOYMENT.contracts.exchange }),
 );
 export const registryClient = once(
-  () => new RegistryClient({ ...network, contractId: deployment.contracts.registry }),
+  () => new RegistryClient({ ...network, contractId: DEPLOYMENT.contracts.registry }),
 );
 
 export type { Order };
@@ -174,7 +174,7 @@ export async function fetchGateStatus(address: string): Promise<GateStatus> {
   };
 }
 
-/** XLM (stroops) the sale contract holds for buybacks. */
+/** What the sale contract holds for buybacks. */
 export async function fetchBuybackPool(): Promise<bigint> {
   const tx = await saleClient().buyback_pool();
   return tx.result;
@@ -198,7 +198,7 @@ export interface AdminState {
   openOrders: number;
   escrowedShares: bigint;
   rewardsDeposited: bigint;
-  /** XLM the distributor holds. */
+  /** What the distributor holds. */
   rewardsPool: bigint;
   /** Upper bound on what holders can still claim from it. */
   rewardsOutstanding: bigint;

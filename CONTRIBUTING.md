@@ -44,6 +44,7 @@ TypeScript:
 
 ```bash
 npx biome ci .                                 # lint and format check; npm run lint:fix fixes
+npm run typecheck --workspace packages/chain
 npm run typecheck --workspace scripts
 npx tsc --noEmit --project web/tsconfig.json
 npm test                                       # unit tests, offline

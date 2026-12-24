@@ -10,8 +10,8 @@
  * fixes in its constructor are stated as facts; the price, which the admin
  * can change, is stated as what it was at deployment.
  */
-import deployment from '../../../deployments/testnet.json';
-import { formatAmount, formatBps, formatXlm } from '../lib/format';
+import { formatAmount, formatBps, formatPayment } from '../lib/format';
+import { DEPLOYMENT } from './deployment';
 
 export interface DocSection {
   heading?: string;
@@ -27,14 +27,14 @@ export interface DemoDocument {
   sections: DocSection[];
 }
 
-const { asset, exchange, contracts, accounts, governance } = deployment;
+const { asset, exchange, contracts, accounts, governance } = DEPLOYMENT;
 const symbol = asset.symbol;
 /** "2 of its 3": the admin multisig's quorum, as the deployment records it. */
 const quorum = `${governance.quorum} of its ${governance.signers}`;
 const totalShares = formatAmount(asset.totalShares);
 /** One share as a percentage of the asset, e.g. "0.1". */
 const oneSharePct = String(Number((100 / Number(asset.totalShares)).toFixed(4)));
-const xlm = (stroops: string) => `${formatXlm(BigInt(stroops))} XLM`;
+const payment = (stroops: string) => formatPayment(BigInt(stroops));
 
 export const DOCUMENTS: DemoDocument[] = [
   {
@@ -60,7 +60,7 @@ export const DOCUMENTS: DemoDocument[] = [
         heading: 'Share structure',
         list: [
           `Total supply: ${totalShares} indivisible shares (${symbol}), issued once at deployment. The token cannot issue a second time, and its supply cap has no setter.`,
-          `Primary price at deployment: ${xlm(asset.priceStroops)} per share. The admin multisig can reprice the sale; the live price is the one on the asset card.`,
+          `Primary price at deployment: ${payment(asset.priceStroops)} per share. The admin multisig can reprice the sale; the live price is the one on the asset card.`,
           'Minimum purchase: 1 share',
           `One share is ${oneSharePct}% of the demo asset`,
         ],
@@ -120,7 +120,7 @@ export const DOCUMENTS: DemoDocument[] = [
       {
         heading: 'Secondary market',
         list: [
-          `Sellers list shares at their own price, inside the band fixed when the exchange was deployed: ${xlm(exchange.minRateStroops)} to ${xlm(exchange.maxRateStroops)} per share.`,
+          `Sellers list shares at their own price, inside the band fixed when the exchange was deployed: ${payment(exchange.minRateStroops)} to ${payment(exchange.maxRateStroops)} per share.`,
           'Listed shares move into contract escrow until the order is filled or cancelled. Pausing the market does not stop the seller cancelling. A cancellation hands the shares back through an ordinary token transfer, which the registry has to clear, so it does not go through while the deployment is halted or while the seller is suspended or no longer cleared; the shares wait in escrow, still the seller’s, until the halt or the suspension is lifted or the seller is cleared again.',
           `Buyers may fill an order partially. The platform commission, ${formatBps(exchange.commissionBps)}% fixed at deployment, is deducted from the seller’s proceeds in the same atomic transaction.`,
           'The order book is bounded, in total and per seller, so no single address can make it expensive for everyone else to use.',

@@ -9,16 +9,17 @@ import { LoadError, Notice } from '@/components/UI/Notice';
 import { Stepper } from '@/components/UI/Stepper';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
+import { PAYMENT_ASSET } from '@/config/deployment';
 import { readFailure, useExchangeConfig, useSaleState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { exchangeCall } from '@/lib/calls';
 import {
+  amountToStroops,
   clampAmount,
   formatBps,
-  formatXlm,
+  formatPayment,
   plural,
-  stroopsToXlm,
-  xlmToStroops,
+  stroopsToAmount,
 } from '@/lib/format';
 import styles from './ListSharesModal.module.scss';
 
@@ -46,12 +47,12 @@ export function ListSharesModal({ owned, onClose }: Props) {
   // The starting price is the sale's current one, read from the chain. The
   // deployment file only knows what it was on the day of the deploy.
   const sale = useSaleState().data ?? null;
-  const price = typedPrice ?? (sale ? stroopsToXlm(sale.priceStroops) : '');
+  const price = typedPrice ?? (sale ? stroopsToAmount(sale.priceStroops) : '');
 
   const max = Number(owned);
   const amount = clampAmount(dialled, max);
 
-  const rateStroops = xlmToStroops(price);
+  const rateStroops = amountToStroops(price);
   const rateOutOfBand =
     rateStroops !== null &&
     config !== null &&
@@ -107,7 +108,7 @@ export function ListSharesModal({ owned, onClose }: Props) {
           {config && (
             <>
               {' '}
-              ({stroopsToXlm(config.minRateStroops)}–{stroopsToXlm(config.maxRateStroops)} XLM)
+              ({stroopsToAmount(config.minRateStroops)}–{formatPayment(config.maxRateStroops)})
             </>
           )}
         </span>
@@ -117,7 +118,7 @@ export function ListSharesModal({ owned, onClose }: Props) {
           onChange={(e) => setTypedPrice(e.target.value)}
           inputMode='decimal'
           disabled={busy}
-          aria-label='Price per share in XLM'
+          aria-label={`Price per share in ${PAYMENT_ASSET.code}`}
           aria-invalid={priceInvalid && price !== ''}
         />
       </div>
@@ -125,18 +126,18 @@ export function ListSharesModal({ owned, onClose }: Props) {
       <div className={styles.feeRows}>
         <div className={styles.feeRow}>
           <span>Order total</span>
-          <b>{totalStroops !== null ? `${formatXlm(totalStroops)} XLM` : '—'}</b>
+          <b>{totalStroops !== null ? `${formatPayment(totalStroops)}` : '—'}</b>
         </div>
         <div className={styles.feeRow}>
           <span>
             Platform commission
             {config ? ` (${formatBps(config.commissionBps)}%)` : ''}
           </span>
-          <b>{commissionStroops !== null ? `${formatXlm(commissionStroops)} XLM` : '—'}</b>
+          <b>{commissionStroops !== null ? `${formatPayment(commissionStroops)}` : '—'}</b>
         </div>
         <div className={`${styles.feeRow} ${styles.feeRowStrong}`}>
           <span>You receive if fully sold</span>
-          <b>{netStroops !== null ? `${formatXlm(netStroops)} XLM` : '—'}</b>
+          <b>{netStroops !== null ? `${formatPayment(netStroops)}` : '—'}</b>
         </div>
       </div>
 
@@ -160,8 +161,8 @@ export function ListSharesModal({ owned, onClose }: Props) {
 
       {rateOutOfBand && config && (
         <Notice tone='error'>
-          The price must stay between {stroopsToXlm(config.minRateStroops)} and{' '}
-          {stroopsToXlm(config.maxRateStroops)} XLM per share — the band fixed on-chain when the
+          The price must stay between {stroopsToAmount(config.minRateStroops)} and{' '}
+          {formatPayment(config.maxRateStroops)} per share — the band fixed on-chain when the
           exchange was deployed.
         </Notice>
       )}

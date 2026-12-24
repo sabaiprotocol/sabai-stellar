@@ -26,6 +26,7 @@
     "@sabai/bindings-registry": "*",
     "@sabai/bindings-rewards": "*",
     "@sabai/bindings-share-token": "*",
+    "@sabai/chain": "*",
     "@stellar/stellar-sdk": "^17.5.0",
     "dotenv": "^17.0.0"
   },

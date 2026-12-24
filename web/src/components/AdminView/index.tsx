@@ -4,6 +4,7 @@ import { ConnectCard } from '@/components/ConnectCard';
 import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
+import { PAYMENT_ASSET } from '@/config/deployment';
 import { readFailure, useAdminFeed, useAdminState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { batchNotice } from '@/lib/events';
@@ -165,7 +166,7 @@ export function AdminView() {
         <h3 className={styles.panelTitle}>
           All transactions{' '}
           <span className={styles.panelHint}>
-            sale, exchange and rewards events, ~24h · payments in XLM
+            sale, exchange and rewards events, ~24h · payments in {PAYMENT_ASSET.code}
           </span>
         </h3>
         {feedNotice && <p className={styles.actionText}>{feedNotice}</p>}
@@ -188,7 +189,9 @@ export function AdminView() {
                 <span className={styles.rowData}>
                   {e.data.join(' · ') || '—'}
                   {/* A layout this build does not know: its amounts are stroops. */}
-                  {!e.inUnits && e.data.length > 0 && ' (raw: any XLM amount is in stroops)'}
+                  {!e.inUnits &&
+                    e.data.length > 0 &&
+                    ` (raw: any ${PAYMENT_ASSET.code} amount is in stroops)`}
                 </span>
                 <time className={styles.rowTime} dateTime={e.closedAt}>
                   {formatTime(e.closedAt)}

@@ -12,7 +12,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { type DemoDocument, DOCUMENTS } from '@/config/documents';
 import { readFailure, useSaleState, useTerms } from '@/hooks/useChainData';
-import { bytesToHex, externalHref, formatAmount, formatXlm } from '@/lib/format';
+import { bytesToHex, externalHref, formatAmount, formatPayment } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
 import styles from './AssetDetailsModal.module.scss';
 
@@ -87,7 +87,7 @@ export function AssetDetailsModal({ onClose }: Props) {
   const [doc, setDoc] = useState<DemoDocument | null>(null);
 
   const totalShares = TOTAL_SHARES;
-  const valuation = sale ? formatXlm(sale.priceStroops * totalShares) : null;
+  const valuation = sale ? formatPayment(sale.priceStroops * totalShares) : null;
 
   return (
     /* The reader is a sibling of the sheet, not a child: React bubbles events
@@ -156,14 +156,12 @@ export function AssetDetailsModal({ onClose }: Props) {
                     <div className={styles.keyFigures}>
                       <div className={styles.figure}>
                         <span className={styles.figureLabel}>Asset valuation</span>
-                        <span className={styles.figureValue}>
-                          {valuation ? `${valuation} XLM` : '…'}
-                        </span>
+                        <span className={styles.figureValue}>{valuation ? valuation : '…'}</span>
                       </div>
                       <div className={styles.figure}>
                         <span className={styles.figureLabel}>Share price</span>
                         <span className={styles.figureValue}>
-                          {sale ? `${formatXlm(sale.priceStroops)} XLM` : '…'}
+                          {sale ? `${formatPayment(sale.priceStroops)}` : '…'}
                         </span>
                       </div>
                       <div className={styles.figure}>

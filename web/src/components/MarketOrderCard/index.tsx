@@ -3,7 +3,7 @@
 import { ImageGallery } from '@/components/ImageGallery';
 import { Button } from '@/components/UI/Button';
 import { DEMO_ASSET } from '@/config/asset';
-import { formatXlm, shortAddress, stroopsToXlm } from '@/lib/format';
+import { formatPayment, shortAddress } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './MarketOrderCard.module.scss';
 
@@ -65,7 +65,7 @@ export function MarketOrderCard({
         <div className={styles.body}>
           <div className={styles.cost}>
             <h2 className={styles.costTitle}>{DEMO_ASSET.name}</h2>
-            <div className={styles.costAmount}>{formatXlm(bookValue)} XLM on offer</div>
+            <div className={styles.costAmount}>{formatPayment(bookValue)} on offer</div>
           </div>
           <p className={styles.location}>{DEMO_ASSET.location}</p>
 
@@ -73,13 +73,13 @@ export function MarketOrderCard({
             <div className={styles.priceItem}>
               <span className={styles.priceTitle}>Best price</span>
               <span className={styles.priceValue}>
-                {best ? `${stroopsToXlm(best.rate)} XLM` : '—'}
+                {best ? `${formatPayment(best.rate)}` : '—'}
               </span>
             </div>
             <div className={styles.priceItem}>
               <span className={styles.priceTitle}>Primary price</span>
               <span className={styles.priceValue}>
-                {primaryPriceStroops === null ? '…' : `${stroopsToXlm(primaryPriceStroops)} XLM`}
+                {primaryPriceStroops === null ? '…' : `${formatPayment(primaryPriceStroops)}`}
               </span>
             </div>
           </div>
@@ -96,7 +96,7 @@ export function MarketOrderCard({
             <ul className={styles.bookList}>
               {orders.slice(0, VISIBLE_ROWS).map((o) => (
                 <li key={o.id.toString()} className={styles.bookRow}>
-                  <b>{stroopsToXlm(o.rate)} XLM</b>
+                  <b>{formatPayment(o.rate)}</b>
                   <span>× {o.remaining.toString()}</span>
                   <span className={styles.bookSeller} title={o.seller}>
                     {shortAddress(o.seller)}

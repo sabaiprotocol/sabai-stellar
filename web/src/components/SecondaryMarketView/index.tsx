@@ -13,7 +13,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useExchangeConfig, useOrders, useSaleState } from '@/hooks/useChainData';
-import { formatBps, plural, stroopsToXlm } from '@/lib/format';
+import { formatBps, formatPayment, plural, stroopsToAmount } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './SecondaryMarketView.module.scss';
 
@@ -108,7 +108,7 @@ export function SecondaryMarketView() {
             <span className={styles.statLabel}>Allowed price band</span>
             <span className={styles.statValue}>
               {config
-                ? `${stroopsToXlm(config.minRateStroops)}–${stroopsToXlm(config.maxRateStroops)} XLM`
+                ? `${stroopsToAmount(config.minRateStroops)}–${formatPayment(config.maxRateStroops)}`
                 : '…'}
             </span>
           </div>

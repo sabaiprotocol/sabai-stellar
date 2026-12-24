@@ -4,7 +4,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/config/asset';
 import { readFailure, useRecentBuys } from '@/hooks/useChainData';
 import { batchNotice } from '@/lib/events';
-import { formatTime, formatXlm, shortAddress } from '@/lib/format';
+import { formatPayment, formatTime, shortAddress } from '@/lib/format';
 import { EXPLORER } from '@/lib/stellar';
 import styles from './RecentPurchases.module.scss';
 
@@ -43,7 +43,7 @@ export function RecentPurchases() {
             <span className={styles.amount}>
               +{b.amount.toString()} {DEMO_ASSET.symbol}
             </span>
-            <span className={styles.cost}>{formatXlm(b.cost)} XLM</span>
+            <span className={styles.cost}>{formatPayment(b.cost)}</span>
             <time className={styles.time} dateTime={b.closedAt}>
               {formatTime(b.closedAt)}
             </time>

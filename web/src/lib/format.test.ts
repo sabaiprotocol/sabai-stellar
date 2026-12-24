@@ -6,6 +6,7 @@ import * as shareToken from '@sabai/bindings-share-token';
 import { nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import {
+  amountToStroops,
   bytesToHex,
   CONTRACT_ERRORS,
   clampAmount,
@@ -16,18 +17,18 @@ import {
   formatBps,
   formatDate,
   formatDateTime,
+  formatPayment,
+  formatStroops,
   formatTime,
-  formatXlm,
   ledgerTime,
   plural,
   shortAddress,
-  stroopsToXlm,
+  stroopsToAmount,
   txErrorMessage,
-  xlmToStroops,
 } from './format';
 import { SigningError } from './txErrors';
 
-describe('stroopsToXlm', () => {
+describe('stroopsToAmount', () => {
   it.each([
     [0n, '0'],
     [1n, '0.0000001'],
@@ -38,17 +39,17 @@ describe('stroopsToXlm', () => {
     [10_000_001n, '1.0000001'],
     [123_456_789_012_345_678_901_234n, '12345678901234567.8901234'],
   ])('%d stroops -> %s', (stroops, xlm) => {
-    expect(stroopsToXlm(stroops)).toBe(xlm);
+    expect(stroopsToAmount(stroops)).toBe(xlm);
   });
 
   it('keeps the sign in front of the whole number', () => {
-    expect(stroopsToXlm(-1_234_567n)).toBe('-0.1234567');
-    expect(stroopsToXlm(-1_205_000_000n)).toBe('-120.5');
-    expect(stroopsToXlm(-10_000_000n)).toBe('-1');
+    expect(stroopsToAmount(-1_234_567n)).toBe('-0.1234567');
+    expect(stroopsToAmount(-1_205_000_000n)).toBe('-120.5');
+    expect(stroopsToAmount(-10_000_000n)).toBe('-1');
   });
 });
 
-describe('xlmToStroops', () => {
+describe('amountToStroops', () => {
   it.each([
     ['1', 10_000_000n],
     ['120.5', 1_205_000_000n],
@@ -57,7 +58,7 @@ describe('xlmToStroops', () => {
     ['007', 70_000_000n],
     ['922337203685.4775807', 2n ** 63n - 1n],
   ])('%j -> %d', (input, stroops) => {
-    expect(xlmToStroops(input)).toBe(stroops);
+    expect(amountToStroops(input)).toBe(stroops);
   });
 
   it.each([
@@ -79,25 +80,25 @@ describe('xlmToStroops', () => {
     ['0x10', 'hex'],
     ['12345678901234567.8901234', 'more than any XLM balance can hold'],
   ])('rejects %j (%s)', (input) => {
-    expect(xlmToStroops(input)).toBeNull();
+    expect(amountToStroops(input)).toBeNull();
   });
 
   it('refuses an amount no XLM balance (an i64 of stroops) can hold', () => {
     const max = 2n ** 63n - 1n;
-    expect(xlmToStroops(stroopsToXlm(max))).toBe(max);
-    expect(xlmToStroops(stroopsToXlm(max + 1n))).toBeNull();
+    expect(amountToStroops(stroopsToAmount(max))).toBe(max);
+    expect(amountToStroops(stroopsToAmount(max + 1n))).toBeNull();
     // Inside i128, which the argument encoder would take, but never payable.
-    expect(xlmToStroops(stroopsToXlm(2n ** 127n - 1n))).toBeNull();
+    expect(amountToStroops(stroopsToAmount(2n ** 127n - 1n))).toBeNull();
   });
 
-  it('round-trips through stroopsToXlm', () => {
+  it('round-trips through stroopsToAmount', () => {
     for (const stroops of [1n, 9_999_999n, 10_000_000n, 1_205_000_000n, 987_654_321_987n]) {
-      expect(xlmToStroops(stroopsToXlm(stroops))).toBe(stroops);
+      expect(amountToStroops(stroopsToAmount(stroops))).toBe(stroops);
     }
   });
 });
 
-describe('formatAmount / formatXlm', () => {
+describe('formatAmount / formatStroops', () => {
   it('groups thousands and leaves the fraction alone', () => {
     expect(formatAmount('100000')).toBe('100,000');
     expect(formatAmount('1234.5678')).toBe('1,234.5678');
@@ -107,8 +108,9 @@ describe('formatAmount / formatXlm', () => {
   });
 
   it('formats stroops as grouped XLM', () => {
-    expect(formatXlm(1_000_000_000_000n)).toBe('100,000');
-    expect(formatXlm(12_345_678_900n)).toBe('1,234.56789');
+    expect(formatStroops(1_000_000_000_000n)).toBe('100,000');
+    expect(formatStroops(12_345_678_900n)).toBe('1,234.56789');
+    expect(formatPayment(12_345_678_900n)).toBe('1,234.56789 XLM');
   });
 });
 

@@ -128,8 +128,12 @@ jobs:
 
       - name: Typecheck
         run: |
+          npm run typecheck --workspace packages/chain
           npm run typecheck --workspace scripts
           npx tsc --noEmit --project web/tsconfig.json
+
+      - name: Test the shared chain package
+        run: npm test --workspace packages/chain
 
       # Offline unit tests: no key, no RPC. The scripts that do touch testnet
       # are exercised through their pure parts and injected fakes.

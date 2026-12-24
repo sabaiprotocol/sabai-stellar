@@ -10,7 +10,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { readFailure, useSaleState } from '@/hooks/useChainData';
-import { formatXlm } from '@/lib/format';
+import { formatPayment } from '@/lib/format';
 import styles from './AssetCard.module.scss';
 
 export function AssetCard() {
@@ -24,7 +24,7 @@ export function AssetCard() {
   const total = TOTAL_SHARES;
   const held = sale ? total - sale.remaining : 0n;
   const soldPct = sale ? Number((held * 100n) / total) : 0;
-  const totalValueXlm = sale ? formatXlm(sale.priceStroops * total) : null;
+  const totalValue = sale ? formatPayment(sale.priceStroops * total) : null;
 
   // Without a wallet the CTA opens the connect modal; connected users get
   // the purchase modal right away.
@@ -65,8 +65,8 @@ export function AssetCard() {
         <div className={styles.body}>
           <div className={styles.cost}>
             <h2 className={styles.costTitle}>{DEMO_ASSET.name}</h2>
-            {totalValueXlm ? (
-              <div className={styles.costAmount}>{totalValueXlm} XLM</div>
+            {totalValue ? (
+              <div className={styles.costAmount}>{totalValue}</div>
             ) : (
               <span className={`${styles.skeleton} ${styles.skeletonAmount}`} />
             )}
@@ -80,7 +80,7 @@ export function AssetCard() {
               <h3 className={styles.statsTitle}>Share price</h3>
               <div className={`${styles.statsValue} ${styles.statsPrice}`}>
                 {sale ? (
-                  <b>{formatXlm(sale.priceStroops)} XLM</b>
+                  <b>{formatPayment(sale.priceStroops)}</b>
                 ) : (
                   <span className={`${styles.skeleton} ${styles.skeletonStat}`} />
                 )}

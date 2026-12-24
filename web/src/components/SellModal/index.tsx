@@ -8,10 +8,11 @@ import { LoadError, Notice } from '@/components/UI/Notice';
 import { Stepper } from '@/components/UI/Stepper';
 import { useWallet } from '@/components/WalletProvider';
 import { DEMO_ASSET } from '@/config/asset';
+import { PAYMENT_ASSET } from '@/config/deployment';
 import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { saleCall } from '@/lib/calls';
-import { clampAmount, formatBps, formatXlm, plural } from '@/lib/format';
+import { clampAmount, formatBps, formatPayment, formatStroops, plural } from '@/lib/format';
 import styles from './SellModal.module.scss';
 
 interface Props {
@@ -78,7 +79,7 @@ export function SellModal({ owned, onClose }: Props) {
 
       <div className={styles.walletRow}>
         <span className={styles.walletLabel}>Buyback pool</span>
-        <span className={styles.walletValue}>{pool === null ? '…' : `${formatXlm(pool)} XLM`}</span>
+        <span className={styles.walletValue}>{pool === null ? '…' : `${formatPayment(pool)}`}</span>
       </div>
 
       <div className={styles.amountRow}>
@@ -104,7 +105,7 @@ export function SellModal({ owned, onClose }: Props) {
           (amount === 0
             ? 'No shares left to sell'
             : payoutStroops !== null
-              ? `Sell for ${formatXlm(payoutStroops)} XLM`
+              ? `Sell for ${formatPayment(payoutStroops)}`
               : 'Loading…')}
       </Button>
 
@@ -113,17 +114,18 @@ export function SellModal({ owned, onClose }: Props) {
 
       {poolTooSmall && (
         <Notice tone='error'>
-          The buyback pool holds only {pool !== null ? formatXlm(pool) : '…'} XLM right now — reduce
-          the amount or try later when the pool is refilled.
+          The buyback pool holds only {pool !== null ? formatStroops(pool) : '…'}{' '}
+          {PAYMENT_ASSET.code} right now — reduce the amount or try later when the pool is refilled.
         </Notice>
       )}
 
       <p className={styles.note}>
         The issuer buys shares back at {sale ? formatBps(sale.buybackDiscountBps) : '…'}% below the
-        primary price of {sale ? formatXlm(sale.priceStroops) : '…'} XLM, straight from the on-chain
-        buyback pool — shares return to the sale inventory, XLM reaches your wallet in the same
-        transaction. The discount is fixed at deployment and the admin cannot change it. Sell on the
-        secondary market instead if you want to set your own price.
+        primary price of {sale ? formatStroops(sale.priceStroops) : '…'} {PAYMENT_ASSET.code},
+        straight from the on-chain buyback pool — shares return to the sale inventory,{' '}
+        {PAYMENT_ASSET.code} reaches your wallet in the same transaction. The discount is fixed at
+        deployment and the admin cannot change it. Sell on the secondary market instead if you want
+        to set your own price.
       </p>
 
       <TxFeedback
@@ -132,7 +134,7 @@ export function SellModal({ owned, onClose }: Props) {
         success={(sold) => (
           <>
             You sold <b>{plural(sold.shares, 'share')}</b> back for{' '}
-            <b>{formatXlm(sold.payout)} XLM</b>.
+            <b>{formatPayment(sold.payout)}</b>.
           </>
         )}
       />

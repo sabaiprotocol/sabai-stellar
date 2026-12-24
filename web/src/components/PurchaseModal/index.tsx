@@ -14,7 +14,7 @@ import { readFailure, useSaleState } from '@/hooks/useChainData';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { saleCall } from '@/lib/calls';
-import { clampAmount, formatBalance, formatXlm, plural } from '@/lib/format';
+import { clampAmount, formatBalance, formatPayment, plural } from '@/lib/format';
 import { FRIENDBOT_URL } from '@/lib/stellar';
 import styles from './PurchaseModal.module.scss';
 
@@ -85,7 +85,7 @@ export function PurchaseModal({ onClose }: Props) {
   const owned = shareBalance ?? 0n;
   const ownershipPct =
     owned > 0n ? (Number((owned * 10_000n) / TOTAL_SHARES) / 100).toFixed(2) : null;
-  const positionValue = sale && owned > 0n ? formatXlm(sale.priceStroops * owned) : null;
+  const positionValue = sale && owned > 0n ? formatPayment(sale.priceStroops * owned) : null;
   const saleError = sale === null ? readFailure(saleQuery, 'the sale') : null;
 
   return (
@@ -139,7 +139,7 @@ export function PurchaseModal({ onClose }: Props) {
               : sale && !sale.available
                 ? 'The sale is closed right now'
                 : costStroops !== null
-                  ? `Buy for ${formatXlm(costStroops)} XLM`
+                  ? `Buy for ${formatPayment(costStroops)}`
                   : 'Loading…')}
         </Button>
       </KycGate>
@@ -150,7 +150,7 @@ export function PurchaseModal({ onClose }: Props) {
         success={(bought) => (
           <>
             You bought <b>{plural(bought.shares, 'share')}</b> of {DEMO_ASSET.symbol} for{' '}
-            <b>{formatXlm(bought.cost)} XLM</b>.
+            <b>{formatPayment(bought.cost)}</b>.
           </>
         )}
       />
@@ -173,7 +173,7 @@ export function PurchaseModal({ onClose }: Props) {
           {positionValue && (
             <div className={styles.positionRow}>
               <span>Position value</span>
-              <b>{positionValue} XLM</b>
+              <b>{positionValue}</b>
             </div>
           )}
         </div>

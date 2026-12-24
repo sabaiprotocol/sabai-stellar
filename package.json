@@ -10,7 +10,8 @@
   "workspaces": [
     "web",
     "scripts",
-    "packages/bindings/*"
+    "packages/bindings/*",
+    "packages/chain"
   ],
   "scripts": {
     "lint": "biome check .",

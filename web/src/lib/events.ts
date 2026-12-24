@@ -1,5 +1,5 @@
 import { Address, type rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
-import { bytesToHex, formatXlm, plural } from './format';
+import { bytesToHex, formatPayment, plural } from './format';
 import { DEPLOYMENT, rpcServer } from './stellar';
 
 /**
@@ -234,16 +234,16 @@ export interface RawActivity extends EventMeta {
   /** Data fields as strings, ready to print. */
   data: string[];
   /**
-   * The event's layout is known, so its payment amounts are printed in XLM.
+   * The event's layout is known, so its payment amounts are printed in units of the asset.
    * When false every value is printed as the contract emitted it, and an
-   * amount of XLM is a count of stroops.
+   * payment is a count of stroops.
    */
   inUnits: boolean;
 }
 
 /**
  * The data fields of every event the feed's three contracts publish, in order,
- * with the ones that are amounts of XLM marked. Share counts, order ids, flags
+ * with the ones that are payments marked. Share counts, order ids, flags
  * and addresses print as they are. Kept in step with each contract's
  * `src/events.rs`; the names are unique across the three.
  */
@@ -291,7 +291,7 @@ export function decodeRawActivity(event: rpc.Api.EventResponse): RawActivity {
     actors: topics.map(printed),
     data: values.map((value, i) =>
       fields?.[i] === 'xlm' && typeof value === 'bigint'
-        ? `${formatXlm(value)} XLM`
+        ? `${formatPayment(value)}`
         : printed(value),
     ),
     inUnits: fields !== undefined,

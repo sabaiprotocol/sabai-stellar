@@ -1,10 +1,10 @@
-import deployment from '../../../deployments/testnet.json';
 import { formatAmount } from '../lib/format';
+import { DEPLOYMENT } from './deployment';
 
 /** Shares issued for this asset. Fixed at deployment: the token mints once. */
-export const TOTAL_SHARES = BigInt(deployment.asset.totalShares);
+export const TOTAL_SHARES = BigInt(DEPLOYMENT.asset.totalShares);
 
-const totalSharesText = formatAmount(deployment.asset.totalShares);
+const totalSharesText = formatAmount(DEPLOYMENT.asset.totalShares);
 
 /**
  * Demo asset content. FICTIONAL - this property does not exist.
@@ -14,8 +14,8 @@ const totalSharesText = formatAmount(deployment.asset.totalShares);
  * deployment file rather than repeated here; the rest is illustration.
  */
 export const DEMO_ASSET = {
-  name: deployment.asset.name,
-  symbol: deployment.asset.symbol,
+  name: DEPLOYMENT.asset.name,
+  symbol: DEPLOYMENT.asset.symbol,
   location: 'Phuket, Thailand (fictional demo asset)',
   description:
     `A demo tokenized villa: ${totalSharesText} indivisible shares, each recorded on the ` +

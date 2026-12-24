@@ -20,8 +20,8 @@ directory twice:
 
 | What reaches out | Where it goes |
 | --- | --- |
-| [`web/src/lib/stellar.ts`](../web/src/lib/stellar.ts) and the other modules that import the deployment record, such as [`web/src/config/documents.ts`](../web/src/config/documents.ts) | `deployments/testnet.json` at the repository root — the contract addresses, the recorded wasm hashes and protocol, and the asset's figures as deployed |
-| `@sabai/bindings-*` dependencies | `packages/bindings/*`, resolved from the repository root |
+| [`web/src/config/deployment.ts`](../web/src/config/deployment.ts), the one module that imports the deployment record | `deployments/testnet.json` at the repository root — the contract addresses, the recorded wasm hashes and protocol, and the asset's figures as deployed |
+| `@sabai/bindings-*` and `@sabai/chain` dependencies | `packages/bindings/*` and `packages/chain`, resolved from the repository root |
 
 The hash of the anchored legal documents is not read from that file: the app
 reads it live, from `share_token.terms()`.
@@ -54,13 +54,17 @@ floor comes from the deploy tooling in `scripts/`, not from Next.js.
 
 ## Environment
 
-One variable, and it is optional:
+Two variables, both optional and both read when the app is built:
 
 ```ini
 NEXT_PUBLIC_BASE_URL = https://sabai-stellar.vercel.app     # no trailing slash
+NEXT_PUBLIC_STELLAR_NETWORK = testnet                       # the default
 ```
 
-It is the `metadataBase` in [`web/src/app/layout.tsx`](../web/src/app/layout.tsx),
+`NEXT_PUBLIC_STELLAR_NETWORK` picks the network profile and the deployment
+record. Only `testnet` has both today; any other name stops the build.
+
+`NEXT_PUBLIC_BASE_URL` is the `metadataBase` in [`web/src/app/layout.tsx`](../web/src/app/layout.tsx),
 which turns the Open Graph and Twitter card image paths into absolute URLs.
 Unset, it falls back to `http://localhost:3030` and the only symptom is a broken
 preview image when the link is pasted into a chat. Set it after the first deploy,

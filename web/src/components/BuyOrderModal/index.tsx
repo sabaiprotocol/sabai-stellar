@@ -14,7 +14,7 @@ import { useOrders } from '@/hooks/useChainData';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { exchangeCall } from '@/lib/calls';
-import { clampAmount, formatXlm, plural, shortAddress, stroopsToXlm } from '@/lib/format';
+import { clampAmount, formatPayment, plural, shortAddress } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './BuyOrderModal.module.scss';
 
@@ -76,7 +76,7 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
 
       <div className={styles.walletRow}>
         <span className={styles.walletLabel}>Price per share</span>
-        <span className={styles.walletValue}>{stroopsToXlm(order.rate)} XLM</span>
+        <span className={styles.walletValue}>{formatPayment(order.rate)}</span>
       </div>
 
       <div className={styles.walletRow}>
@@ -114,7 +114,7 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
           loading={signing}
           disabled={busy || unresolved || !consent || amount === 0}
         >
-          {txLabel ?? `Buy for ${formatXlm(costStroops)} XLM`}
+          {txLabel ?? `Buy for ${formatPayment(costStroops)}`}
         </Button>
       </KycGate>
 
@@ -135,7 +135,7 @@ export function BuyOrderModal({ order: picked, onClose }: Props) {
         success={(bought) => (
           <>
             You bought <b>{plural(bought.shares, 'share')}</b> from {shortAddress(order.seller)} for{' '}
-            <b>{formatXlm(bought.cost)} XLM</b>.
+            <b>{formatPayment(bought.cost)}</b>.
           </>
         )}
       />

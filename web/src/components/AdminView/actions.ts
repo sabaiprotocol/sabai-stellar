@@ -1,5 +1,13 @@
+import { PAYMENT_ASSET } from '@/config/deployment';
 import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from '@/lib/calls';
-import { formatAmount, formatBps, formatXlm, shortAddress, xlmToStroops } from '@/lib/format';
+import {
+  amountToStroops,
+  formatAmount,
+  formatBps,
+  formatPayment,
+  formatStroops,
+  shortAddress,
+} from '@/lib/format';
 import { type AdminState, DEPLOYMENT } from '@/lib/stellar';
 
 const { quorum, signers } = DEPLOYMENT.governance;
@@ -157,16 +165,20 @@ export const PANELS: AdminPanel[] = [
       {
         title: 'Deposit a reward round',
         text: [
-          `Distribute XLM pro rata across all ${formatAmount(DEPLOYMENT.asset.totalShares)} shares (\`deposit\`), to whoever holds them at that moment. Holders then claim from their portfolio. Safe for a hot key because the money only moves inward: nothing in that contract sends it anywhere but to a holder claiming their own share.`,
+          `Distribute ${PAYMENT_ASSET.code} pro rata across all ${formatAmount(DEPLOYMENT.asset.totalShares)} shares (\`deposit\`), to whoever holds them at that moment. Holders then claim from their portfolio. Safe for a hot key because the money only moves inward: nothing in that contract sends it anywhere but to a holder claiming their own share.`,
         ],
         signer: 'operator',
-        field: { label: 'Reward round amount in XLM', placeholder: '50', inputMode: 'decimal' },
+        field: {
+          label: `Reward round amount in ${PAYMENT_ASSET.code}`,
+          placeholder: '50',
+          inputMode: 'decimal',
+        },
         buttons: [
           {
             id: 'deposit',
             label: 'Deposit',
             call: (from, value) => {
-              const amount = xlmToStroops(value);
+              const amount = amountToStroops(value);
               return amount === null ? null : rewardsCall('deposit', { from, amount });
             },
           },
@@ -175,11 +187,11 @@ export const PANELS: AdminPanel[] = [
       {
         title: 'Fund the buyback pool',
         text: [
-          'Move XLM from this wallet into the pool that pays instant sell-backs (`fund_buyback`). Permissionless — anyone may top it up, so this one needs no role at all.',
+          `Move ${PAYMENT_ASSET.code} from this wallet into the pool that pays instant sell-backs (\`fund_buyback\`). Permissionless — anyone may top it up, so this one needs no role at all.`,
         ],
         signer: 'any-account',
         field: {
-          label: 'Amount to add to the buyback pool, in XLM',
+          label: `Amount to add to the buyback pool, in ${PAYMENT_ASSET.code}`,
           placeholder: '500',
           inputMode: 'decimal',
         },
@@ -188,7 +200,7 @@ export const PANELS: AdminPanel[] = [
             id: 'fund-buyback',
             label: 'Fund',
             call: (from, value) => {
-              const amount = xlmToStroops(value);
+              const amount = amountToStroops(value);
               return amount === null ? null : saleCall('fund_buyback', { from, amount });
             },
           },
@@ -273,7 +285,7 @@ export interface AdminStat {
 }
 
 export const STATS: AdminStat[] = [
-  { label: 'Share price', value: (s) => `${formatXlm(s.sale.priceStroops)} XLM` },
+  { label: 'Share price', value: (s) => `${formatPayment(s.sale.priceStroops)}` },
   { label: 'Sale status', value: (s) => (s.sale.available ? 'Open' : 'Closed') },
   { label: 'Deployment', value: (s) => (s.paused ? 'HALTED' : 'Live') },
   {
@@ -287,13 +299,13 @@ export const STATS: AdminStat[] = [
     label: 'Commission sale / market',
     value: (s) => `${formatBps(s.sale.commissionBps)}% / ${formatBps(s.exchange.commissionBps)}%`,
   },
-  { label: 'Buyback pool', value: (s) => `${formatXlm(s.buybackPool)} XLM` },
-  { label: 'Rewards deposited', value: (s) => `${formatXlm(s.rewardsDeposited)} XLM` },
+  { label: 'Buyback pool', value: (s) => `${formatPayment(s.buybackPool)}` },
+  { label: 'Rewards deposited', value: (s) => `${formatPayment(s.rewardsDeposited)}` },
   // The solvency pair. Read off the contract, not computed here: the pool has
   // to cover every claim still outstanding.
   {
     label: 'Rewards pool / owed',
-    value: (s) => `${formatXlm(s.rewardsPool)} / ${formatXlm(s.rewardsOutstanding)} XLM`,
+    value: (s) => `${formatStroops(s.rewardsPool)} / ${formatPayment(s.rewardsOutstanding)}`,
   },
   { label: 'Exchange status', value: (s) => (s.exchange.available ? 'Open' : 'Paused') },
   { label: 'Open orders / escrow', value: (s) => `${s.openOrders} / ${s.escrowedShares}` },

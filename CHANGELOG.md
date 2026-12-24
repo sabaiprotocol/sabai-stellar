@@ -23,6 +23,11 @@ No contract changes: the deployed wasm and its hashes are the same.
   read error. In 17 a hash is a plain byte array, and `toString('hex')` on one
   prints decimal numbers instead of hex, without an error. Transaction, wasm and
   document hashes are now encoded explicitly, each with a test.
+- **One definition of the network, the deployment and the payment asset**, in
+  `packages/chain`, used by the web app and the scripts. The network is chosen at
+  build time with `NEXT_PUBLIC_STELLAR_NETWORK`; testnet is still the default and
+  the only one with a deployment. Amounts are labelled with the asset the
+  deployment is paid in, which is still XLM.
 - **Three `serde_json` advisories are passed over for now**, with the reason in
   [`.cargo/audit.toml`](.cargo/audit.toml). The crate runs only while the
   contracts are being compiled, but the fixed version changes the bytes of
