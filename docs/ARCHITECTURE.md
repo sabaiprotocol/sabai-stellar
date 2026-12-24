@@ -1,9 +1,8 @@
 # Architecture: what belongs on-chain, and what a production deployment adds
 
-The PoC has no backend. That is a property of the demonstration, not a claim
-that a production platform needs no servers. This document draws the line we
-actually use: **what must be trustless, versus what merely has to be
-available.**
+The PoC has no backend. This is a property of the demonstration. It does not
+mean that a production platform needs no servers. This document shows the line
+that we use: **what must be trustless, and what must only be available.**
 
 ## The dividing line
 
@@ -17,10 +16,10 @@ available.**
 | Every privileged action, as an event | Fiat on and off ramps |
 | | The process behind a price change |
 
-The rule that keeps this honest: **no off-chain service holds authority over
-the core.** If a backend decides who may trade, the token is not permissioned —
-it is a database with a blockchain logo. Most of the shortcuts taken in this
-industry are taken exactly there.
+One rule applies to all of this: **no off-chain service holds authority over
+the core.** If a backend decides who can trade, the token is not permissioned.
+It is then only a database with a blockchain name. Most of the shortcuts in
+this industry are at this point.
 
 ## Today: the PoC
 
@@ -59,23 +58,65 @@ flowchart LR
   REW -. "balance, on claim" .-> TOKEN
 ```
 
-The token and the distributor are the only pair that call each other, and the
-host forbids re-entering a contract inside one call stack. They never overlap:
-the token *hands* the distributor the balances when shares move, so nothing is
-read back, and the distributor reads the token only from a holder's own `claim`
-or `settle`, which the token never calls. The interfaces are declared once, in
-`contracts/interfaces`, and both sides compile against them.
+Only the token and the distributor call each other. The host does not let a
+call stack enter the same contract again. The two calls never overlap:
 
-The interface reads contract state from Soroban RPC at request time, the
-wallet's XLM balance from Horizon, and funds a test account through friendbot —
-three public testnet services, and no server of ours. Delete the frontend and
-every rule still holds — which is the point of putting them in contracts rather
-than in an API.
+- When shares move, the token *gives* the balances to the distributor. The
+  distributor reads nothing back.
+- The distributor reads the token only in `claim` or `settle`, which a holder
+  calls. The token never calls these functions.
 
-The honest cost of having no backend is visible in the app: the activity feed
-covers roughly the last 24 hours. Public RPC keeps events for about a week; a
-day is how far back the app chooses to page through them from a browser, and
-there is nothing else remembering them.
+The interfaces are declared one time, in `contracts/interfaces`. Both contracts
+compile against them.
+
+The interface uses three public testnet services, and no server of ours:
+
+- It reads contract state from Soroban RPC at request time.
+- It reads the XLM balance of the wallet from Horizon.
+- It funds a test account through friendbot.
+
+If you delete the frontend, every rule still applies. This is the reason to put
+the rules in contracts and not in an API.
+
+The app shows the cost of having no backend. The activity feed covers
+approximately the last 24 hours. Public RPC keeps events for about a week. The
+app reads only one day of them, because it reads page by page from a browser.
+No other service keeps these events.
+
+## The code in this repository
+
+| Folder | Contents | Can import |
+| --- | --- | --- |
+| `contracts/` | the five Soroban contracts | — |
+| `packages/bindings/*` | contract clients, generated from the wasm | the Stellar SDK |
+| `packages/chain` | networks, the deployment record, the payment asset, amounts | nothing |
+| `packages/soroban` | contract calls, reads, transactions, events | `chain`, bindings, the Stellar SDK |
+| `web` | the dApp | `chain`, `soroban`, bindings |
+| `scripts` | deployment, administration and testnet drills | `chain`, `soroban`, bindings |
+| `packages/not-installed` | an empty package in place of wallet SDKs that the app does not use | nothing |
+
+`packages/soroban` has no React, no DOM, no file access and no keys. Thus the
+dApp and the scripts use the same code to build a transaction and to read its
+result. The network and the contract addresses come in as parameters.
+
+In `web/src`, imports go in one direction:
+
+```
+app -> pages -> shared components -> base components
+components -> hooks -> queries -> lib -> config -> packages/chain
+```
+
+A page does not import from another page. The tests
+`web/src/architecture.test.ts` and `packages/soroban/test/architecture.test.ts`
+check these rules.
+
+**Wallet.** The app knows a wallet only through the interface in
+`web/src/lib/wallet/port.ts`. The adapter in `adapters/kit.ts` uses a module of
+Stellar Wallets Kit. The list of wallets is in `registry.ts`. It contains
+Freighter only.
+
+**Submission.** A `TxSubmitter` sends the signed transaction and gives back its
+hash. The app always reads the outcome from RPC, not from the submitter.
 
 ## Production: the same core, with services around it
 
@@ -106,63 +147,68 @@ flowchart TB
   IDX -. "read-only mirror" .-> OPS
 ```
 
-**KYC provider.** The investor's data goes to a licensed vendor, never to us
-and never on-chain. Two shapes work: the vendor runs the SEP-12 anchor and
-signs `register_verified` itself, or a thin bridge on our side receives the
-decision — a boolean and a reference id, not the documents — and signs. The
-second is what is realistic today. Either way the signing key can admit
-investors and do nothing else, which is enforced by the contract, not by the
-service. See [KYC.md](KYC.md).
+**KYC provider.** The data of the investor goes to a licensed vendor. It never
+goes to us and never on-chain. Two designs are possible:
 
-**Indexer.** Needed, and not optional at scale. Public RPC retains events for
-about a week; there are no historical queries, no aggregation, no per-user
-filtering. An indexer follows ledgers, decodes our contract events and writes
-them to Postgres. It is a **read cache of the chain and must never be
-authoritative**:
+- The vendor operates the SEP-12 anchor and signs `register_verified`.
+- A thin bridge on our side receives the decision and signs. The decision is a
+  boolean and a reference id, not the documents.
+
+The second design is the realistic one today. In the two designs, the signing
+key can admit investors and can do nothing else. The contract enforces this
+limit, not the service. See [KYC.md](KYC.md).
+
+**Indexer.** An indexer is necessary at scale. It is not optional. Public RPC
+keeps events for about a week. It has no historical queries, no aggregation and
+no filter for each user. An indexer follows the ledgers, decodes our contract
+events and writes them to Postgres. It is a **read cache of the chain and must
+never be authoritative**:
 
 > read from the chain everything the user *acts on*; read from the indexer
 > everything the user *browses*.
 
-Balance before signing, order state at fill time — chain. Portfolio over time,
-charts, history, search — indexer. The contract re-validates on submission
-regardless, so a stale index can inconvenience a user but cannot corrupt state.
+The balance before a signature and the order state at fill time come from the
+chain. The portfolio over time, charts, history and search come from the
+indexer. The contract always validates again at submission. Thus a stale index
+can cause inconvenience to a user, but it cannot corrupt the state.
 
-The same argument applies to the order book: `orders()` returning the whole
-book in one call is a PoC affordance. A production book is discovered through
-the indexer and settled by contract id against the contract.
+The same applies to the order book. `orders()` returns the whole book in one
+call, and this is acceptable only in a PoC. In production, the user finds an
+order through the indexer. The settlement uses the contract id, against the
+contract.
 
-**Document store.** Title deeds, SPV certificates and valuations live in
-object storage with access granted per investor and per KYC status. Put the
-document hash on-chain if tamper evidence matters; the file itself never goes
-there.
+**Document store.** Title deeds, SPV certificates and valuations are in object
+storage. Access is given for each investor and for each KYC status. If tamper
+evidence is important, put the hash of the document on-chain. The file itself
+never goes there.
 
-**Fiat ramps.** SEP-24 and SEP-6 anchors, so an investor can arrive with money
-rather than with XLM. A vendor service again.
+**Fiat ramps.** With SEP-24 and SEP-6 anchors, an investor can arrive with money
+and not with XLM. This is also a service of a vendor.
 
-**Price and appraisal.** The action is on-chain (`set_price`), the process is
-not: third-party appraisal, an approval workflow, and a multisig signing the
-resulting transaction.
+**Price and appraisal.** The action is on-chain (`set_price`). The process is
+not. It contains a third-party appraisal, an approval workflow, and a multisig
+that signs the resulting transaction.
 
 ## Why this is not a redesign
 
-Our Polygon deployment already has exactly this shape — a backend bot writes
-the whitelist, a server holds the documents, the contracts hold ownership and
-settlement. What changes on Stellar is the core, not the topology around it.
+Our Polygon deployment already has this same structure. A backend bot writes
+the whitelist. A server holds the documents. The contracts hold ownership and
+settlement. On Stellar, the core changes. The topology around it does not.
 
 ## Contract topology per asset
 
-One registry serves the whole platform. Everything else is per-asset:
+One registry serves the whole platform. All other contracts are per asset:
 
 | Contract | Scope | Why |
 | --- | --- | --- |
-| `compliance-registry` | **one per platform** | an investor verified once can hold any asset — on Polygon the same person is whitelisted separately per asset |
+| `compliance-registry` | **one per platform** | an investor who is verified one time can hold any asset. On Polygon, the same person is whitelisted separately for each asset |
 | `share-token` | per asset | the shares *are* the asset |
-| `asset-sale` | per asset | price, inventory and buyback pool are asset-specific |
-| `asset-exchange` | per asset | isolates one asset's order book from another's |
+| `asset-sale` | per asset | price, inventory and buyback pool are specific to the asset |
+| `asset-exchange` | per asset | keeps the order book of one asset apart from the others |
 | `rewards-distributor` | per asset | income per share of *that* property |
 
-Issuing a second asset means deploying four contracts and pointing them at the
-existing registry. That is cheap on Soroban: the wasm is uploaded once and
-identified by hash, and each deployment is a new *instance* referencing the
-same code — deploying by `--wasm-hash` skips the upload entirely. Contract code
-is not copied per instance the way EVM bytecode is.
+To issue a second asset, deploy four contracts and point them at the existing
+registry. This is cheap on Soroban. The wasm is uploaded one time and its hash
+identifies it. Each deployment is a new *instance* that refers to the same code.
+A deployment with `--wasm-hash` does not upload the code again. EVM bytecode is
+copied for each instance, but Soroban contract code is not.
