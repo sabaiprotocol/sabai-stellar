@@ -3,13 +3,14 @@
 import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
 import { ConnectCard } from '@/components/wallet/ConnectCard';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { PAYMENT_ASSET } from '@/config/deployment';
-import { readFailure, useAdminFeed, useAdminState } from '@/hooks/useChainData';
+import { DEPLOYMENT, PAYMENT_ASSET } from '@/config/deployment';
+import { EXPLORER } from '@/config/network';
 import { useTxAction } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import { batchNotice } from '@/lib/events';
 import { formatTime, shortAddress } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER, hasConsoleAccess } from '@/lib/stellar';
+import { hasConsoleAccess } from '@/lib/stellar';
+import { readFailure, useAdminFeed, useAdminState } from '@/queries/chain';
 import { ActionCard } from './ActionCard';
 import styles from './AdminView.module.scss';
 import { ADMIN_ONLY, PANELS, type Signer, STATS } from './actions';

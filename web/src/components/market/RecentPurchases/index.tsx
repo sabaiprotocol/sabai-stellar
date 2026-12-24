@@ -1,11 +1,11 @@
 'use client';
 
 import { LoadError } from '@/components/UI/Notice';
-import { DEMO_ASSET } from '@/config/asset';
-import { readFailure, useRecentBuys } from '@/hooks/useChainData';
+import { EXPLORER } from '@/config/network';
+import { DEMO_ASSET } from '@/constants/asset';
 import { batchNotice } from '@/lib/events';
 import { formatPayment, formatTime, shortAddress } from '@/lib/format';
-import { EXPLORER } from '@/lib/stellar';
+import { readFailure, useRecentBuys } from '@/queries/chain';
 import styles from './RecentPurchases.module.scss';
 
 /** Live Buy events read straight from Soroban RPC - proof that every number

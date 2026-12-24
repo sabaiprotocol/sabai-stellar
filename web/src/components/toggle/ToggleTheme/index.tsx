@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { STORAGE_KEYS } from '@/config/storage';
+import { STORAGE_KEYS } from '@/constants/storage';
 import styles from './ToggleTheme.module.scss';
 
 export function ToggleTheme() {

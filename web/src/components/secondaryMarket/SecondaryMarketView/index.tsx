@@ -10,11 +10,11 @@ import { ListSharesModal } from '@/components/trade/ListSharesModal';
 import { Button } from '@/components/UI/Button';
 import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
-import { readFailure, useExchangeConfig, useOrders, useSaleState } from '@/hooks/useChainData';
+import { DEMO_ASSET } from '@/constants/asset';
+import { useWallet } from '@/hooks/useWallet';
 import { formatBps, formatPayment, plural, stroopsToAmount } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
+import { readFailure, useExchangeConfig, useOrders, useSaleState } from '@/queries/chain';
 import styles from './SecondaryMarketView.module.scss';
 
 /** P2P marketplace page:

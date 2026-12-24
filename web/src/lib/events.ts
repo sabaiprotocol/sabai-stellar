@@ -1,6 +1,7 @@
 import { Address, type rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { DEPLOYMENT } from '@/config/deployment';
 import { bytesToHex, formatPayment, plural } from './format';
-import { DEPLOYMENT, rpcServer } from './stellar';
+import { rpcServer } from './stellar';
 
 /**
  * On-chain activity read straight from Soroban RPC (`getEvents`). The dApp

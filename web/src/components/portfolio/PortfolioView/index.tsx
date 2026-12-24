@@ -16,20 +16,14 @@ import { Button } from '@/components/UI/Button';
 import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
 import { ConnectCard } from '@/components/wallet/ConnectCard';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { PAYMENT_ASSET } from '@/config/deployment';
-import {
-  readFailure,
-  useHeldShares,
-  useOrders,
-  useRewards,
-  useSaleState,
-} from '@/hooks/useChainData';
+import { EXPLORER } from '@/config/network';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/constants/asset';
 import { useTxAction } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import { exchangeCall, rewardsCall } from '@/lib/calls';
 import { formatAmount, formatPayment, formatStroops, shortAddress } from '@/lib/format';
-import { EXPLORER } from '@/lib/stellar';
+import { readFailure, useHeldShares, useOrders, useRewards, useSaleState } from '@/queries/chain';
 import styles from './PortfolioView.module.scss';
 
 type TabValue = 'assets' | 'orders';

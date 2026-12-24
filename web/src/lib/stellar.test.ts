@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEPLOYMENT, fetchXlmBalance, HORIZON_URL, hasConsoleAccess } from './stellar';
+import { DEPLOYMENT } from '@/config/deployment';
+import { HORIZON_URL } from '@/config/network';
+import { fetchXlmBalance, hasConsoleAccess } from './stellar';
 
 const ADDRESS = 'GDGDXKNKTBLG7Q6AXIVPXY7VAUB4BQDLQS7CPBKDRPJPDWFMQPD43B4D';
 

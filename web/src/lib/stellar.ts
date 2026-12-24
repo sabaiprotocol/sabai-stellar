@@ -7,10 +7,6 @@ import { rpc } from '@stellar/stellar-sdk';
 import { DEPLOYMENT } from '../config/deployment';
 import { HORIZON_URL, NETWORK_PASSPHRASE, RPC_URL } from '../config/network';
 
-export { EXPLORER, FRIENDBOT_URL, HORIZON_URL, NETWORK_PASSPHRASE } from '../config/network';
-
-export { DEPLOYMENT };
-
 /**
  * Whether `/admin` opens for this wallet at all.
  *

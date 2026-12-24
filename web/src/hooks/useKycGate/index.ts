@@ -2,10 +2,11 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { chainKeys, readFailure, useGateStatus } from '@/hooks/useChainData';
 import { useTxAction } from '@/hooks/useTxAction';
 import { registryCall } from '@/lib/calls';
 import type { GateStatus } from '@/lib/stellar';
+import { readFailure, useGateStatus } from '@/queries/chain';
+import { chainKeys } from '@/queries/keys';
 
 /** Why the registry is refusing this address, when it is. */
 export type BlockedReason = 'kyc' | 'frozen' | 'paused';

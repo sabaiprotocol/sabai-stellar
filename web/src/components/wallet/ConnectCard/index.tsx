@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/UI/Button';
 import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
-import { useWallet } from '@/components/wallet/WalletProvider';
+import { useWallet } from '@/hooks/useWallet';
 
 interface Props {
   title: string;

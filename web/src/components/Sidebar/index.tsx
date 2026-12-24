@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ToggleSidebar } from '@/components/toggle/ToggleSidebar';
+import { Icon } from '@/components/UI/Icon';
 import { Logo } from '@/components/UI/Logo';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { isNavActive, navItemsFor } from '@/config/nav';
-import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
+import { DEPLOYMENT } from '@/config/deployment';
+import { EXPLORER } from '@/config/network';
+import { isNavActive, navItemsFor } from '@/constants/nav';
+import { useWallet } from '@/hooks/useWallet';
 import styles from './Sidebar.module.scss';
 
 /** Fixed left navigation, desktop only - below the tablet breakpoint the
@@ -43,7 +45,7 @@ export function Sidebar() {
                   // The slim rail hides the text, and the icon alone has no name.
                   aria-label={item.label}
                 >
-                  {item.icon}
+                  <Icon name={item.icon} />
                   <span>{item.label}</span>
                 </Link>
               </li>

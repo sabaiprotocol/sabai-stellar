@@ -8,14 +8,14 @@ import { TxFeedback } from '@/components/tx/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { LoadError } from '@/components/UI/Notice';
 import { Stepper } from '@/components/UI/Stepper';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
-import { readFailure, useSaleState } from '@/hooks/useChainData';
+import { FRIENDBOT_URL } from '@/config/network';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/constants/asset';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import { saleCall } from '@/lib/calls';
 import { clampAmount, formatBalance, formatPayment, plural } from '@/lib/format';
-import { FRIENDBOT_URL } from '@/lib/stellar';
+import { readFailure, useSaleState } from '@/queries/chain';
 import styles from './PurchaseModal.module.scss';
 
 interface Props {

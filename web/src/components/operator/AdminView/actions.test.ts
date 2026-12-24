@@ -1,6 +1,7 @@
 import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { type AdminState, DEPLOYMENT } from '@/lib/stellar';
+import { DEPLOYMENT } from '@/config/deployment';
+import type { AdminState } from '@/lib/stellar';
 import scriptsPackage from '../../../../../scripts/package.json';
 import { ADMIN_ONLY, type AdminButton, actionLabel, PANELS, parseOrderId, STATS } from './actions';
 

@@ -2,7 +2,7 @@
 
 import { ImageGallery } from '@/components/asset/ImageGallery';
 import { Button } from '@/components/UI/Button';
-import { DEMO_ASSET } from '@/config/asset';
+import { DEMO_ASSET } from '@/constants/asset';
 import { formatPayment, shortAddress } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
 import styles from './MarketOrderCard.module.scss';

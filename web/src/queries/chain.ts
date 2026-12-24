@@ -16,6 +16,7 @@ import {
   fetchTerms,
   fetchXlmBalance,
 } from '@/lib/stellar';
+import { chainKeys } from './keys';
 
 /**
  * Every read the app makes from the chain, one hook per resource.
@@ -34,27 +35,6 @@ import {
 
 /** Resources that move without the user doing anything are re-read this often. */
 const POLL_MS = 30_000;
-
-const walletKey = (address: string | null, resource: string) => ['wallet', address, resource];
-
-export const chainKeys = {
-  sale: ['sale'],
-  orders: ['orders'],
-  exchangeConfig: ['exchange-config'],
-  buybackPool: ['buyback-pool'],
-  // Query keys are serialised as JSON, which has no bigint.
-  buybackQuote: (shares: bigint) => ['buyback-quote', shares.toString()],
-  terms: ['terms'],
-  recentBuys: ['recent-buys'],
-  adminState: ['admin', 'state'],
-  adminFeed: ['admin', 'feed'],
-  gate: (address: string | null) => walletKey(address, 'gate'),
-  rewards: (address: string | null) => walletKey(address, 'rewards'),
-  activity: (address: string | null) => walletKey(address, 'activity'),
-  xlmBalance: (address: string | null) => walletKey(address, 'xlm'),
-  shareBalance: (address: string | null) => walletKey(address, 'shares'),
-  heldShares: (address: string | null) => walletKey(address, 'held'),
-};
 
 export function useSaleState() {
   return useQuery({ queryKey: chainKeys.sale, queryFn: fetchSaleState, refetchInterval: POLL_MS });

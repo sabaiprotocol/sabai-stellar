@@ -2,9 +2,9 @@
 
 import { Modal } from '@/components/modals/Modal';
 import { LoadError } from '@/components/UI/Notice';
-import { DEMO_ASSET } from '@/config/asset';
-import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/hooks/useChainData';
+import { DEMO_ASSET } from '@/constants/asset';
 import { formatBps, formatPayment } from '@/lib/format';
+import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/queries/chain';
 import styles from './SellChoiceModal.module.scss';
 
 export type SellRoute = 'buyback' | 'market';

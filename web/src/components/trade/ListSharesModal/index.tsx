@@ -7,11 +7,10 @@ import { TxFeedback } from '@/components/tx/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { LoadError, Notice } from '@/components/UI/Notice';
 import { Stepper } from '@/components/UI/Stepper';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
 import { PAYMENT_ASSET } from '@/config/deployment';
-import { readFailure, useExchangeConfig, useSaleState } from '@/hooks/useChainData';
+import { DEMO_ASSET } from '@/constants/asset';
 import { useTxAction } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import { exchangeCall } from '@/lib/calls';
 import {
   amountToStroops,
@@ -21,6 +20,7 @@ import {
   plural,
   stroopsToAmount,
 } from '@/lib/format';
+import { readFailure, useExchangeConfig, useSaleState } from '@/queries/chain';
 import styles from './ListSharesModal.module.scss';
 
 interface Props {

@@ -1,5 +1,5 @@
+import { DEPLOYMENT } from '../config/deployment';
 import { formatAmount } from '../lib/format';
-import { DEPLOYMENT } from './deployment';
 
 /** Shares issued for this asset. Fixed at deployment: the token mints once. */
 export const TOTAL_SHARES = BigInt(DEPLOYMENT.asset.totalShares);

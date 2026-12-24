@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { DocumentModal } from '@/components/documents/DocumentModal';
 import { Checkbox } from '@/components/UI/Checkbox';
-import { CONSENT_DOCUMENT_IDS, type DemoDocument, DOCUMENTS } from '@/config/documents';
+import { CONSENT_DOCUMENT_IDS, type DemoDocument, DOCUMENTS } from '@/constants/documents';
 
 const CONSENT_DOCS = DOCUMENTS.filter((d) => CONSENT_DOCUMENT_IDS.includes(d.id));
 

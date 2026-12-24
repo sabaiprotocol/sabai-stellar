@@ -1,10 +1,8 @@
 'use client';
 
 import {
-  createContext,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -13,66 +11,20 @@ import {
 } from 'react';
 import { AccountModal } from '@/components/wallet/AccountModal';
 import { ConnectModal } from '@/components/wallet/ConnectModal';
-import { STORAGE_KEYS } from '@/config/storage';
-import { readFailure, useShareBalance, useXlmBalance } from '@/hooks/useChainData';
+import { STORAGE_KEYS } from '@/constants/storage';
+import { WalletContext } from '@/hooks/useWallet';
 import {
   connectFreighter,
   isFreighterInstalled,
   restoreFreighter,
   watchFreighter,
 } from '@/lib/freighter';
-import {
-  CONNECTING,
-  NO_SESSION,
-  type Session,
-  sessionAfter,
-  sessionFor,
-  type WalletStatus,
-} from '@/lib/session';
-
-export type { WalletStatus };
+import { CONNECTING, NO_SESSION, type Session, sessionAfter, sessionFor } from '@/lib/session';
+import { readFailure, useShareBalance, useXlmBalance } from '@/queries/chain';
 
 /** useLayoutEffect on the client (flips UI into the "restoring" state before
  *  the first paint, so nothing flashes), plain useEffect during prerender. */
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-
-interface WalletContextValue {
-  status: WalletStatus;
-  /** Set only while connected on the right network. */
-  address: string | null;
-  network: string | null;
-  /** null = not checked yet, false = extension missing */
-  installed: boolean | null;
-  error: string | null;
-  /** True while a previous session is being restored after a refresh -
-   *  the UI keeps the "connected" geometry with skeletons to avoid jumps. */
-  restoring: boolean;
-  /** XLM via Horizon. undefined = not known (still loading, or the read
-   *  failed); null = Horizon says the account is not funded. */
-  xlmBalance: string | null | undefined;
-  /** null = not known yet. */
-  shareBalance: bigint | null;
-  /** Set when a balance could not be read, so "unknown" is not shown as zero. */
-  balanceError: string | null;
-  /** Resolves with the XLM balance it just read, so a caller that has only
-   *  submitted a funding transaction can poll for the account appearing. */
-  refreshBalances: () => Promise<string | null>;
-  openConnectModal: () => void;
-  /** Account sheet of the connected wallet (copy / explorer / switch / disconnect). */
-  openAccountModal: () => void;
-  /** Forget the session locally; Freighter keeps the site allowed. */
-  disconnect: () => void;
-  /** Re-run the Freighter access prompt to pick another account. */
-  switchWallet: () => Promise<void>;
-}
-
-const WalletContext = createContext<WalletContextValue | null>(null);
-
-export function useWallet(): WalletContextValue {
-  const ctx = useContext(WalletContext);
-  if (!ctx) throw new Error('useWallet must be used inside <WalletProvider>');
-  return ctx;
-}
 
 /** The flag that makes the next page load restore the session silently. */
 const remembered = {

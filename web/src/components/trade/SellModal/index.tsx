@@ -6,13 +6,13 @@ import { TxFeedback } from '@/components/tx/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { LoadError, Notice } from '@/components/UI/Notice';
 import { Stepper } from '@/components/UI/Stepper';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
 import { PAYMENT_ASSET } from '@/config/deployment';
-import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/hooks/useChainData';
+import { DEMO_ASSET } from '@/constants/asset';
 import { useTxAction } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import { saleCall } from '@/lib/calls';
 import { clampAmount, formatBps, formatPayment, formatStroops, plural } from '@/lib/format';
+import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/queries/chain';
 import styles from './SellModal.module.scss';
 
 interface Props {

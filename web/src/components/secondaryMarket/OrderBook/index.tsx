@@ -1,17 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, DataTable, type TableRow } from '@/components/DataTable';
+import { DataTable, type TableRow } from '@/components/DataTable';
+import { Badge } from '@/components/DataTable/cells/Badge';
 import { BuyOrderModal } from '@/components/trade/BuyOrderModal';
 import { TxLink } from '@/components/tx/TxFeedback';
 import { LoadError, Notice } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
-import { readFailure, useOrders } from '@/hooks/useChainData';
+import { DEMO_ASSET } from '@/constants/asset';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
+import { useWallet } from '@/hooks/useWallet';
 import { formatDate, formatPayment, ledgerTime, shortAddress } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
+import { readFailure, useOrders } from '@/queries/chain';
 import styles from './OrderBook.module.scss';
 
 const HEADERS = ['Seller', 'Shares', 'Price per share', 'Order total', 'Status', 'Placed', ''];

@@ -8,8 +8,9 @@ import { MobileMenu } from '@/components/Menu/MobileMenu';
 import { ToggleTheme } from '@/components/toggle/ToggleTheme';
 import { Logo } from '@/components/UI/Logo';
 import { HeaderWallet } from '@/components/wallet/HeaderWallet';
-import { isNavActive, NAV_ITEMS } from '@/config/nav';
-import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
+import { DEPLOYMENT } from '@/config/deployment';
+import { EXPLORER } from '@/config/network';
+import { isNavActive, NAV_ITEMS } from '@/constants/nav';
 import styles from './Header.module.scss';
 
 export function Header() {

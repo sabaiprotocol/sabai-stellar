@@ -1,7 +1,7 @@
 'use client';
 
 import { Modal } from '@/components/modals/Modal';
-import type { DemoDocument } from '@/config/documents';
+import type { DemoDocument } from '@/constants/documents';
 import styles from './DocumentModal.module.scss';
 
 interface Props {

@@ -1,4 +1,4 @@
-import { PAYMENT_ASSET } from '@/config/deployment';
+import { DEPLOYMENT, PAYMENT_ASSET } from '@/config/deployment';
 import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from '@/lib/calls';
 import {
   amountToStroops,
@@ -8,7 +8,7 @@ import {
   formatStroops,
   shortAddress,
 } from '@/lib/format';
-import { type AdminState, DEPLOYMENT } from '@/lib/stellar';
+import type { AdminState } from '@/lib/stellar';
 
 const { quorum, signers } = DEPLOYMENT.governance;
 

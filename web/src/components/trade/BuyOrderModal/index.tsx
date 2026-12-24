@@ -8,14 +8,14 @@ import { TxFeedback } from '@/components/tx/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import { Notice } from '@/components/UI/Notice';
 import { Stepper } from '@/components/UI/Stepper';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
-import { useOrders } from '@/hooks/useChainData';
+import { DEMO_ASSET } from '@/constants/asset';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import { exchangeCall } from '@/lib/calls';
 import { clampAmount, formatPayment, plural, shortAddress } from '@/lib/format';
 import type { Order } from '@/lib/stellar';
+import { useOrders } from '@/queries/chain';
 import styles from './BuyOrderModal.module.scss';
 
 interface Props {

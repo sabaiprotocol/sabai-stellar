@@ -9,11 +9,12 @@ import { Modal } from '@/components/modals/Modal';
 import { TabPanel, TabsNav } from '@/components/Tabs/TabsNav';
 import { Icon } from '@/components/UI/Icon';
 import { LoadError } from '@/components/UI/Notice';
-import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
-import { type DemoDocument, DOCUMENTS } from '@/config/documents';
-import { readFailure, useSaleState, useTerms } from '@/hooks/useChainData';
+import { DEPLOYMENT } from '@/config/deployment';
+import { EXPLORER } from '@/config/network';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/constants/asset';
+import { type DemoDocument, DOCUMENTS } from '@/constants/documents';
 import { bytesToHex, externalHref, formatAmount, formatPayment } from '@/lib/format';
-import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
+import { readFailure, useSaleState, useTerms } from '@/queries/chain';
 import styles from './AssetDetailsModal.module.scss';
 
 interface Props {

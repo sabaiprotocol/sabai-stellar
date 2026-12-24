@@ -10,8 +10,9 @@
  * fixes in its constructor are stated as facts; the price, which the admin
  * can change, is stated as what it was at deployment.
  */
+
+import { DEPLOYMENT } from '../config/deployment';
 import { formatAmount, formatBps, formatPayment } from '../lib/format';
-import { DEPLOYMENT } from './deployment';
 
 export interface DocSection {
   heading?: string;

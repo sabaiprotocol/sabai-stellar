@@ -1,7 +1,7 @@
 'use client';
 
 import { Icon } from '@/components/UI/Icon';
-import type { DemoDocument } from '@/config/documents';
+import type { DemoDocument } from '@/constants/documents';
 import styles from './DocumentsList.module.scss';
 
 interface Props {

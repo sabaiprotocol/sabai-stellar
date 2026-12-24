@@ -1,7 +1,7 @@
 import { Address, Keypair, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
+import { DEPLOYMENT } from '@/config/deployment';
 import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from './calls';
-import { DEPLOYMENT } from './stellar';
 
 const WHO = Keypair.random().publicKey();
 

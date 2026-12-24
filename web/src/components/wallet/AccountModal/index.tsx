@@ -5,9 +5,9 @@ import { Modal } from '@/components/modals/Modal';
 import { Icon } from '@/components/UI/Icon';
 import { LoadError } from '@/components/UI/Notice';
 import { Spinner } from '@/components/UI/Spinner';
-import { DEMO_ASSET } from '@/config/asset';
+import { EXPLORER } from '@/config/network';
+import { DEMO_ASSET } from '@/constants/asset';
 import { formatBalance } from '@/lib/format';
-import { EXPLORER } from '@/lib/stellar';
 import styles from './AccountModal.module.scss';
 
 interface Props {

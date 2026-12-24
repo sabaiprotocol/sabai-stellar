@@ -1,5 +1,5 @@
 import { Icon } from '@/components/UI/Icon';
-import { DEMO_ASSET } from '@/config/asset';
+import { DEMO_ASSET } from '@/constants/asset';
 import styles from './PropertySpecs.module.scss';
 
 /** Bed / bath / area row under the card title. */

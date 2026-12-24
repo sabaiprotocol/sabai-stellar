@@ -1,7 +1,7 @@
 'use client';
 
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
+import { DEMO_ASSET } from '@/constants/asset';
+import { useWallet } from '@/hooks/useWallet';
 import { formatBalance, shortAddress } from '@/lib/format';
 import styles from './HeaderWallet.module.scss';
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/UI/Icon';
-import { STORAGE_KEYS } from '@/config/storage';
+import { STORAGE_KEYS } from '@/constants/storage';
 import styles from './ToggleSidebar.module.scss';
 
 /** Collapses the sidebar to an icon rail. The mode lives as a `sidebar-slim`

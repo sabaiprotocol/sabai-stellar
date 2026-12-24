@@ -7,10 +7,10 @@ import { PropertySpecs } from '@/components/asset/PropertySpecs';
 import { PurchaseModal } from '@/components/trade/PurchaseModal';
 import { Button } from '@/components/UI/Button';
 import { LoadError } from '@/components/UI/Notice';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
-import { readFailure, useSaleState } from '@/hooks/useChainData';
+import { DEMO_ASSET, TOTAL_SHARES } from '@/constants/asset';
+import { useWallet } from '@/hooks/useWallet';
 import { formatPayment } from '@/lib/format';
+import { readFailure, useSaleState } from '@/queries/chain';
 import styles from './AssetCard.module.scss';
 
 export function AssetCard() {

@@ -1,5 +1,6 @@
 import { Address, Contract, Keypair, nativeToScVal, type rpc, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
+import { DEPLOYMENT } from '@/config/deployment';
 import {
   activityOf,
   allFilters,
@@ -22,7 +23,6 @@ import {
   retainedRange,
   walletFilters,
 } from './events';
-import { DEPLOYMENT } from './stellar';
 
 const { assetSale: SALE, exchange: EXCHANGE, rewards: REWARDS } = DEPLOYMENT.contracts;
 

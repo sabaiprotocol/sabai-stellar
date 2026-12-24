@@ -2,7 +2,7 @@
 
 import { Modal } from '@/components/modals/Modal';
 import { Button } from '@/components/UI/Button';
-import type { WalletStatus } from '@/components/wallet/WalletProvider';
+import type { WalletStatus } from '@/lib/session';
 import styles from './ConnectModal.module.scss';
 
 const FREIGHTER_URL = 'https://www.freighter.app/';

@@ -1,16 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, DataTable, type TableRow, TxHash } from '@/components/DataTable';
+import { DataTable, type TableRow } from '@/components/DataTable';
+import { Badge } from '@/components/DataTable/cells/Badge';
+import { TxHash } from '@/components/DataTable/cells/TxHash';
 import { TabPanel, TabsNav } from '@/components/Tabs/TabsNav';
 import { LoadError } from '@/components/UI/Notice';
 import { ConnectCard } from '@/components/wallet/ConnectCard';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { DEMO_ASSET } from '@/config/asset';
-import { readFailure, useActivity } from '@/hooks/useChainData';
+import { EXPLORER } from '@/config/network';
+import { DEMO_ASSET } from '@/constants/asset';
+import { useWallet } from '@/hooks/useWallet';
 import { type ActivityRecord, batchNotice } from '@/lib/events';
 import { formatDateTime, formatPayment, shortAddress } from '@/lib/format';
-import { EXPLORER } from '@/lib/stellar';
+import { readFailure, useActivity } from '@/queries/chain';
 import styles from './TransactionsView.module.scss';
 
 type TabValue = 'buy' | 'sell' | 'claim' | 'orders';

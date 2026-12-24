@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Notice, NoticeAction } from '@/components/UI/Notice';
+import { EXPLORER } from '@/config/network';
 import type { TxState } from '@/hooks/useTxAction';
-import { EXPLORER } from '@/lib/stellar';
 import type { TxPhase } from '@/lib/tx';
 
 /** The phases as sentences, for a listener who cannot see the button change. */

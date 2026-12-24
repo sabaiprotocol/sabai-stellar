@@ -8,9 +8,10 @@ import {
   TransactionBuilder,
   xdr,
 } from '@stellar/stellar-sdk';
+import { NETWORK_PASSPHRASE } from '@/config/network';
 import type { ContractCall } from './calls';
 import { signTransaction } from './freighter';
-import { NETWORK_PASSPHRASE, rpcServer } from './stellar';
+import { rpcServer } from './stellar';
 import { OutcomeUnknown, SigningError } from './txErrors';
 
 /**

@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ToggleTheme } from '@/components/toggle/ToggleTheme';
-import { useWallet } from '@/components/wallet/WalletProvider';
-import { isNavActive, navItemsFor } from '@/config/nav';
-import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
+import { Icon } from '@/components/UI/Icon';
+import { DEPLOYMENT } from '@/config/deployment';
+import { EXPLORER } from '@/config/network';
+import { isNavActive, navItemsFor } from '@/constants/nav';
+import { useWallet } from '@/hooks/useWallet';
 import styles from './MobileMenu.module.scss';
 
 interface Props {
@@ -40,7 +42,7 @@ export function MobileMenu({ open, onClose }: Props) {
                 aria-current={active ? 'page' : undefined}
                 onClick={onClose}
               >
-                {item.icon}
+                <Icon name={item.icon} />
                 <span className={styles.label}>{item.label}</span>
               </Link>
             </li>

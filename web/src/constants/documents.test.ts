@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { DEPLOYMENT } from '../config/deployment';
 import { formatBps, formatPayment } from '../lib/format';
-import { DEPLOYMENT } from './deployment';
 import { DOCUMENTS } from './documents';
 
 const text = (id: string) => {
