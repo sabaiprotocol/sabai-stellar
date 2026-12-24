@@ -23,7 +23,9 @@ The contracts did not change. The deployed wasm and its hashes are the same.
   the default, and it is the only network with a deployment.
 - **New package `packages/soroban`.** It holds the calls, reads, transactions and
   events of the five contracts. The web app and the scripts use it. The code came
-  from them, and their behavior did not change.
+  from them. Two texts are different: the message for a wrong signature says "your
+  wallet" and not "Freighter", and a price of 1,000 or more has a thousands
+  separator.
 - **The web app connects through Stellar Wallets Kit 2.8.0.** The app knows one
   wallet interface, and each wallet is an adapter behind it. Freighter is still
   the only wallet on offer. The kit lists 12 more wallet SDKs, and this app

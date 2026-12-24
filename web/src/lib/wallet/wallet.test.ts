@@ -10,6 +10,7 @@ const TESTNET = { name: 'TESTNET', passphrase: Networks.TESTNET };
 
 function fakeModule(over: Partial<KitModule> = {}): KitModule {
   return {
+    productName: 'Kit name',
     isAvailable: async () => true,
     getAddress: async () => ({ address: ADDRESS }),
     getNetwork: async () => ({ network: TESTNET.name, networkPassphrase: TESTNET.passphrase }),
@@ -69,6 +70,14 @@ describe('connecting through a kit module', () => {
   it('does not connect when the network is not known', async () => {
     const wallet = adapt({ getNetwork: rejects(-1, 'locked') });
     await expect(wallet.connect()).resolves.toEqual({ ok: false, message: 'locked' });
+  });
+
+  it('names the wallet as the app does, whatever the kit calls it', async () => {
+    const wallet = adapt({ getAddress: rejects(-3, 'Kit name is not connected') });
+    await expect(wallet.connect()).resolves.toEqual({
+      ok: false,
+      message: `${wallet.name} is not connected`,
+    });
   });
 
   it('reads a wallet that fails the check as not installed', async () => {

@@ -7,7 +7,7 @@ The full set adds more than 140 packages. On 24 December 2026, `npm audit`
 reported 31 advisories in them. With this package, it reports none.
 
 The `overrides` in the root `package.json` point to this folder. The path there
-starts at `node_modules/@creit.tech/stellar-wallets-kit`.
+starts at the root of the repository.
 
 To add a wallet:
 
