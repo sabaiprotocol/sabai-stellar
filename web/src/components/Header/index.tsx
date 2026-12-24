@@ -2,12 +2,12 @@
 
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { DemoVideoModal } from '@/components/DemoVideoModal';
-import { HeaderWallet } from '@/components/HeaderWallet';
-import { Logo } from '@/components/Logo';
-import { MenuButton } from '@/components/MenuButton';
-import { MobileMenu } from '@/components/MobileMenu';
-import { ThemeToggle } from '@/components/ThemeToggle';
+import { MenuButton } from '@/components/buttons/MenuButton';
+import { DemoVideoModal } from '@/components/Header/DemoVideoModal';
+import { MobileMenu } from '@/components/Menu/MobileMenu';
+import { ToggleTheme } from '@/components/toggle/ToggleTheme';
+import { Logo } from '@/components/UI/Logo';
+import { HeaderWallet } from '@/components/wallet/HeaderWallet';
 import { isNavActive, NAV_ITEMS } from '@/config/nav';
 import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
 import styles from './Header.module.scss';
@@ -61,7 +61,7 @@ export function Header() {
           </a>
           <span className={styles.badge}>Testnet</span>
           <span className={styles.desktopOnly}>
-            <ThemeToggle />
+            <ToggleTheme />
           </span>
           <HeaderWallet />
           <MenuButton open={menuOpen} onToggle={() => setMenuOpen((o) => !o)} />

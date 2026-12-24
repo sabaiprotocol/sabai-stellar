@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useWallet } from '@/components/WalletProvider';
+import { useWallet } from '@/components/wallet/WalletProvider';
 import { useTxAction } from '@/hooks/useTxAction';
 import { exchangeCall } from '@/lib/calls';
 import type { Order } from '@/lib/stellar';

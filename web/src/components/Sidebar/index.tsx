@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Logo } from '@/components/Logo';
-import { ToggleSidebar } from '@/components/ToggleSidebar';
-import { useWallet } from '@/components/WalletProvider';
+import { ToggleSidebar } from '@/components/toggle/ToggleSidebar';
+import { Logo } from '@/components/UI/Logo';
+import { useWallet } from '@/components/wallet/WalletProvider';
 import { isNavActive, navItemsFor } from '@/config/nav';
 import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
 import styles from './Sidebar.module.scss';

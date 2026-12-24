@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
-import { useWallet } from '@/components/WalletProvider';
+import { useWallet } from '@/components/wallet/WalletProvider';
 import type { ContractCall } from '@/lib/calls';
 import { txFailure } from '@/lib/format';
 import { confirmTransaction, invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
