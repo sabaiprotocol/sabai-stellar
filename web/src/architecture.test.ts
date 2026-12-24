@@ -151,6 +151,12 @@ describe('one place for each thing', () => {
     expect(wrong((file, to) => chain.test(to) && !file.startsWith('lib/'))).toEqual([]);
   });
 
+  it('a wallet SDK is reached through its adapter and the registry', () => {
+    const sdk = /^(@creit\.tech\/|@stellar\/(freighter-api|varial-sdk))/;
+    const allowed = /^lib\/wallet\/(adapters\/|registry\.ts$)/;
+    expect(wrong((file, to) => sdk.test(to) && !allowed.test(file))).toEqual([]);
+  });
+
   it('a cache key is written in queries', () => {
     expect(
       SOURCES.filter(

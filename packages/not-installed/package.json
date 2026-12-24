@@ -1,0 +1,6 @@
+{
+  "name": "@sabai/not-installed",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Stands in for wallet SDKs that this repository does not use"
+}

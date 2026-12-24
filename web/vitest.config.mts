@@ -8,5 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // The kit imports names from a CommonJS package. A bundler resolves that; Node alone does not.
+    server: { deps: { inline: [/@creit\.tech/] } },
   },
 });

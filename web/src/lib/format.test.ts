@@ -9,7 +9,7 @@ import {
   batchNotice,
   CONTRACT_ERRORS,
   clampAmount,
-  DECLINED_MESSAGE,
+  declinedMessage,
   externalHref,
   formatAmount,
   formatBalance,
@@ -25,7 +25,7 @@ import {
   stroopsToAmount,
   txErrorMessage,
 } from './format';
-import { SigningError } from './txErrors';
+import { SigningError } from './wallet/port';
 
 describe('stroopsToAmount', () => {
   it.each([
@@ -280,9 +280,9 @@ describe('txErrorMessage', () => {
   });
 
   it('reports a declined signature from the signing step', () => {
-    expect(txErrorMessage(new SigningError('The user rejected this request.', true))).toBe(
-      DECLINED_MESSAGE,
-    );
+    expect(
+      txErrorMessage(new SigningError('Freighter', 'The user rejected this request.', true)),
+    ).toBe(declinedMessage('Freighter'));
   });
 
   it('does not read "rejected" or "declined" elsewhere as a declined signature', () => {

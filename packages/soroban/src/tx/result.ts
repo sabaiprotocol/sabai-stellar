@@ -10,7 +10,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   txNoAccount: 'This account does not exist on the network yet. Fund it first.',
   txTooLate: 'The transaction expired before it reached the network. Try again.',
   txBadAuth:
-    'The signature does not belong to this account. Check that Freighter is on the account shown here.',
+    'The signature does not belong to this account. Check that your wallet is on the account shown here.',
   txSorobanInvalid: 'The network rejected the resources this transaction declared. Try again.',
 };
 

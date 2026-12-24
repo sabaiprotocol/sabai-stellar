@@ -11,6 +11,8 @@ import { formatBalance } from '@/lib/format';
 import styles from './AccountModal.module.scss';
 
 interface Props {
+  /** The name of the connected wallet. */
+  wallet: string;
   address: string;
   /** undefined = not known; null = the account is not funded yet. */
   xlmBalance: string | null | undefined;
@@ -26,8 +28,9 @@ interface Props {
 }
 
 /** Account sheet behind the header chip: address, balances, copy, explorer,
- *  switch and disconnect. Freighter itself offers no such screen. */
+ *  switch and disconnect. The wallet itself offers no such screen. */
 export function AccountModal({
+  wallet,
   address,
   xlmBalance,
   shareBalance,
@@ -63,7 +66,7 @@ export function AccountModal({
   return (
     <Modal label='Connected wallet' className={styles.modal} onClose={onClose}>
       <h2 className={styles.title}>Connected wallet</h2>
-      <p className={styles.subtitle}>Freighter · Stellar testnet</p>
+      <p className={styles.subtitle}>{wallet} · Stellar testnet</p>
 
       <div className={styles.identity}>
         <span className={styles.avatar}>
@@ -124,8 +127,8 @@ export function AccountModal({
           {/* No ledger involved here, so this one really is only waiting on the
               wallet - there is no settling phase to report after it. */}
           {switching ? <Spinner /> : <Icon name='wallet' />}
-          {switching ? 'Confirm in Freighter…' : 'Switch wallet'}
-          <span className={styles.menuHint}>Freighter prompt</span>
+          {switching ? `Confirm in ${wallet}…` : 'Switch wallet'}
+          <span className={styles.menuHint}>{wallet} prompt</span>
         </button>
 
         <button
@@ -145,8 +148,8 @@ export function AccountModal({
       )}
 
       <p className={styles.note}>
-        Disconnecting only clears the session in this browser — Freighter keeps the site approved,
-        so reconnecting takes one click. To revoke that approval, remove the site in Freighter →
+        Disconnecting only clears the session in this browser — {wallet} keeps the site approved, so
+        reconnecting takes one click. To revoke that approval, remove the site in {wallet} →
         Settings → Connected apps.
       </p>
     </Modal>

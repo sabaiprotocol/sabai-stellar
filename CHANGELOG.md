@@ -24,6 +24,11 @@ The contracts did not change. The deployed wasm and its hashes are the same.
 - **New package `packages/soroban`.** It holds the calls, reads, transactions and
   events of the five contracts. The web app and the scripts use it. The code came
   from them, and their behavior did not change.
+- **The web app connects through Stellar Wallets Kit 2.8.0.** The app knows one
+  wallet interface, and each wallet is an adapter behind it. Freighter is still
+  the only wallet on offer. The kit lists 12 more wallet SDKs, and this app
+  does not install them. [`packages/not-installed`](packages/not-installed)
+  gives the reason.
 - **New folder layout in the web app.** The components are grouped by function.
   A test makes sure that imports go in one direction.
 

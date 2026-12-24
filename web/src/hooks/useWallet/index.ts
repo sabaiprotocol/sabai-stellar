@@ -1,10 +1,13 @@
 'use client';
 
 import { createContext, useContext } from 'react';
-import type { WalletStatus } from '@/lib/session';
+import type { WalletAdapter } from '@/lib/wallet/port';
+import type { WalletStatus } from '@/lib/wallet/session';
 
 /** The wallet session, as `WalletProvider` publishes it. */
 export interface WalletContextValue {
+  /** The wallet that connects and signs. Its name is in every text about it. */
+  wallet: WalletAdapter;
   status: WalletStatus;
   /** Set only while connected on the right network. */
   address: string | null;
@@ -28,9 +31,9 @@ export interface WalletContextValue {
   openConnectModal: () => void;
   /** Account sheet of the connected wallet (copy / explorer / switch / disconnect). */
   openAccountModal: () => void;
-  /** Forget the session locally; Freighter keeps the site allowed. */
+  /** Forget the session locally; the wallet keeps the site allowed. */
   disconnect: () => void;
-  /** Re-run the Freighter access prompt to pick another account. */
+  /** Re-run the wallet's access prompt to pick another account. */
   switchWallet: () => Promise<void>;
 }
 

@@ -1,7 +1,7 @@
 import { decimalToStroops, MAX_STROOPS, stroopsToDecimal } from '@sabai/chain';
 import { bytesToHex, type EventBatch, OutcomeUnknown } from '@sabai/soroban';
 import { PAYMENT_ASSET } from '../config/deployment';
-import { SigningError } from './txErrors';
+import { SigningError } from './wallet/port';
 
 /** 1000000000n -> "100" ; 1234567n -> "0.1234567" (trailing zeros trimmed). */
 export function stroopsToAmount(stroops: bigint): string {
@@ -199,7 +199,7 @@ export const CONTRACT_ERRORS: ContractErrors = {
   902: 'There is no admin handover waiting to be accepted.',
 };
 
-export const DECLINED_MESSAGE = 'Signature request was declined in Freighter.';
+export const declinedMessage = (wallet: string) => `Signature request was declined in ${wallet}.`;
 /* Narrow on purpose: "insufficient" alone also names an underpriced fee and a
    resource shortfall, neither of which a top-up fixes. */
 const NO_FUNDS = /not sufficient|insufficient balance|underfunded|enough XLM/i;
@@ -221,8 +221,8 @@ const truncated = (text: string) => (text.length > 220 ? `${text.slice(0, 220)}â
 export function txErrorMessage(error: unknown): string {
   if (error instanceof SigningError) {
     return error.declined
-      ? DECLINED_MESSAGE
-      : truncated(`Freighter did not sign this transaction: ${error.message}`);
+      ? declinedMessage(error.wallet)
+      : truncated(`${error.wallet} did not sign this transaction: ${error.message}`);
   }
   if (error instanceof OutcomeUnknown) return error.message;
 

@@ -2,13 +2,14 @@ import type { ReactNode } from 'react';
 import { Notice, NoticeAction } from '@/components/UI/Notice';
 import { EXPLORER } from '@/config/network';
 import type { TxState } from '@/hooks/useTxAction';
+import { useWallet } from '@/hooks/useWallet';
 import type { TxPhase } from '@/lib/tx';
 
 /** The phases as sentences, for a listener who cannot see the button change. */
-const PHASE_ANNOUNCEMENT: Record<TxPhase, string> = {
-  preparing: 'Preparing the transaction.',
-  signing: 'Waiting for your confirmation in Freighter.',
-  settling: 'Signed. Waiting for the network to settle it.',
+const PHASE_ANNOUNCEMENT: Record<TxPhase, (wallet: string) => string> = {
+  preparing: () => 'Preparing the transaction.',
+  signing: (wallet) => `Waiting for your confirmation in ${wallet}.`,
+  settling: () => 'Signed. Waiting for the network to settle it.',
 };
 
 interface Props<T> {
@@ -26,12 +27,13 @@ interface Props<T> {
  * nobody could tell - the transaction to look up before trying again.
  */
 export function TxFeedback<T>({ state, success, onRecheck }: Props<T>) {
+  const { wallet } = useWallet();
   return (
     <>
       {/* Mounted from the start: a live region only announces changes made
           after it exists. */}
       <span className='visually-hidden' role='status'>
-        {state.step === 'signing' && PHASE_ANNOUNCEMENT[state.phase]}
+        {state.step === 'signing' && PHASE_ANNOUNCEMENT[state.phase](wallet.name)}
       </span>
 
       {state.step === 'done' && (

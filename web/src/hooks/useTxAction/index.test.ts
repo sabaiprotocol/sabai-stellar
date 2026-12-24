@@ -1,8 +1,8 @@
 import { OutcomeUnknown } from '@sabai/soroban';
 import { describe, expect, it } from 'vitest';
-import { DECLINED_MESSAGE } from '@/lib/format';
+import { declinedMessage } from '@/lib/format';
 import type { TxPhase } from '@/lib/tx';
-import { SigningError } from '@/lib/txErrors';
+import { SigningError } from '@/lib/wallet/port';
 import { type LastTx, runTx, type TxState, visibleTx } from '.';
 
 const HASH = 'cd'.repeat(32);
@@ -79,9 +79,13 @@ describe('runTx', () => {
     const { states, refreshes } = await record(async (onPhase) => {
       onPhase('preparing');
       onPhase('signing');
-      throw new SigningError('The user rejected this request.', true);
+      throw new SigningError('Freighter', 'The user rejected this request.', true);
     });
-    expect(states.at(-1)).toEqual({ step: 'error', message: DECLINED_MESSAGE, meta: 'buy-3' });
+    expect(states.at(-1)).toEqual({
+      step: 'error',
+      message: declinedMessage('Freighter'),
+      meta: 'buy-3',
+    });
     expect(refreshes).toBe(0);
   });
 });

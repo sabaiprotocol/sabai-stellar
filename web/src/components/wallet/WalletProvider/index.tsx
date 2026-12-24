@@ -13,13 +13,14 @@ import { AccountModal } from '@/components/wallet/AccountModal';
 import { ConnectModal } from '@/components/wallet/ConnectModal';
 import { STORAGE_KEYS } from '@/constants/storage';
 import { WalletContext } from '@/hooks/useWallet';
+import { WALLET as wallet } from '@/lib/wallet/registry';
 import {
-  connectFreighter,
-  isFreighterInstalled,
-  restoreFreighter,
-  watchFreighter,
-} from '@/lib/freighter';
-import { CONNECTING, NO_SESSION, type Session, sessionAfter, sessionFor } from '@/lib/session';
+  CONNECTING,
+  NO_SESSION,
+  type Session,
+  sessionAfter,
+  sessionFor,
+} from '@/lib/wallet/session';
 import { readFailure, useShareBalance, useXlmBalance } from '@/queries/chain';
 
 /** useLayoutEffect on the client (flips UI into the "restoring" state before
@@ -30,14 +31,14 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
 const remembered = {
   get(): boolean {
     try {
-      return localStorage.getItem(STORAGE_KEYS.wallet) === 'freighter';
+      return localStorage.getItem(STORAGE_KEYS.wallet) === wallet.id;
     } catch {
       return false;
     }
   },
   set(on: boolean): void {
     try {
-      if (on) localStorage.setItem(STORAGE_KEYS.wallet, 'freighter');
+      if (on) localStorage.setItem(STORAGE_KEYS.wallet, wallet.id);
       else localStorage.removeItem(STORAGE_KEYS.wallet);
     } catch {
       /* private mode - the session just won't survive a refresh */
@@ -71,11 +72,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   // Detect the extension right after page load, so by the time the user
   // opens the modal the answer is usually already known (no button pop-in).
   useEffect(() => {
-    isFreighterInstalled().then(setInstalled);
+    wallet.available().then(setInstalled);
   }, []);
 
   // Reconnect silently after a refresh: only when the user connected before
-  // and the site is still allowed in Freighter (never pops a dialog).
+  // and the site is still allowed in the wallet (never pops a dialog).
   // Layout effect: the restoring state is set before the first paint, so the
   // header chip and the two-column layout render as skeletons instead of
   // flashing the disconnected UI and jumping a moment later.
@@ -84,7 +85,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const id = ++attempt.current;
     setRestoring(true);
     setSession(CONNECTING);
-    restoreFreighter().then((result) => {
+    wallet.restore().then((result) => {
       // Whatever superseded this attempt has taken the flag down itself.
       if (attempt.current !== id) return;
       setRestoring(false);
@@ -103,7 +104,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const live = status === 'connected' || status === 'wrong-network';
   useEffect(() => {
     if (!live) return;
-    return watchFreighter((seen) => setSession((current) => sessionAfter(current, seen)));
+    return wallet.watch((seen) => setSession((current) => sessionAfter(current, seen)));
   }, [live]);
 
   const refetchXlm = xlm.refetch;
@@ -119,14 +120,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setModalOpen(true);
     // Re-check on every open - the user may have just installed the
     // extension without reloading the page.
-    isFreighterInstalled().then(setInstalled);
+    wallet.available().then(setInstalled);
   }, []);
 
   const closeConnectModal = useCallback(() => setModalOpen(false), []);
 
   const openAccountModal = useCallback(() => setAccountOpen(true), []);
 
-  /** Local sign-out. Freighter has no "revoke" API - the site stays allowed
+  /** Local sign-out. A wallet has no "revoke" API - the site stays allowed
    *  there, so reconnecting is one click and needs no popup. */
   const disconnect = useCallback(() => {
     attempt.current++;
@@ -142,7 +143,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setRestoring(false);
     setSession(CONNECTING);
     setError(null);
-    const result = await connectFreighter();
+    const result = await wallet.connect();
     if (attempt.current !== id) return;
     if (!result.ok) {
       setSession(NO_SESSION);
@@ -155,12 +156,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setSession(sessionFor(result.address, result.network));
   }, []);
 
-  /** Freighter's access prompt lets the user pick a different account -
+  /** The wallet's access prompt lets the user pick a different account -
    *  that is the whole "switch wallet" flow (there is no account API). */
   const switchWallet = useCallback(async () => {
     const id = ++attempt.current;
     setError(null);
-    const result = await connectFreighter();
+    const result = await wallet.connect();
     if (attempt.current !== id) return;
     if (!result.ok) {
       // Declined: the session the user already had is still the right one.
@@ -182,6 +183,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
+      wallet,
       status,
       address,
       network,
@@ -220,6 +222,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       {children}
       {modalOpen && (
         <ConnectModal
+          wallet={wallet}
           installed={installed}
           status={status}
           network={network}
@@ -230,6 +233,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       )}
       {accountOpen && address && (
         <AccountModal
+          wallet={wallet.name}
           address={address}
           xlmBalance={xlmBalance}
           shareBalance={shareBalance}

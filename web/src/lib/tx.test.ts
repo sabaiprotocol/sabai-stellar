@@ -9,9 +9,8 @@ import {
 } from '@sabai/soroban';
 import { xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { DECLINED_MESSAGE, txErrorMessage, txFailure } from './format';
-import { signingError } from './tx';
-import { SigningError } from './txErrors';
+import { declinedMessage, txErrorMessage, txFailure } from './format';
+import { SigningError } from './wallet/port';
 
 function refused(result: xdr.TransactionResultResult): xdr.TransactionResult {
   return new xdr.TransactionResult({
@@ -93,23 +92,20 @@ describe('a declined signature', () => {
   });
 
   it.each(notSigningFailures)('is never what %j becomes', (message) => {
-    expect(txErrorMessage(new Error(message))).not.toBe(DECLINED_MESSAGE);
+    expect(txErrorMessage(new Error(message))).not.toMatch(/signature request was declined/i);
   });
 
-  it('is what Freighter refusing the request becomes', () => {
-    const declined = signingError({ code: -4, message: 'The user rejected this request.' });
-    expect(declined).toBeInstanceOf(SigningError);
-    expect(declined.declined).toBe(true);
-    expect(txErrorMessage(declined)).toBe(DECLINED_MESSAGE);
+  it('is what a wallet refusing the request becomes', () => {
+    const declined = new SigningError('Freighter', 'The user rejected this request.', true);
+    expect(txErrorMessage(declined)).toBe(declinedMessage('Freighter'));
+    expect(declinedMessage('Freighter')).toBe('Signature request was declined in Freighter.');
   });
 
   it('is not what a failing wallet becomes', () => {
-    const broken = signingError({ code: -1, message: 'The wallet encountered an internal error.' });
-    expect(broken.declined).toBe(false);
-    expect(txErrorMessage(broken)).toBe(
-      'Freighter did not sign this transaction: The wallet encountered an internal error.',
+    const message = 'The wallet encountered an internal error.';
+    expect(txErrorMessage(new SigningError('Freighter', message, false))).toBe(
+      `Freighter did not sign this transaction: ${message}`,
     );
-    expect(txErrorMessage(signingError(undefined))).toMatch(/returned no signed transaction/);
   });
 });
 

@@ -8,8 +8,7 @@ import {
 import { TransactionBuilder } from '@stellar/stellar-sdk';
 import { NETWORK_PASSPHRASE } from '@/config/network';
 import { rpcServer } from './chain';
-import { signTransaction } from './freighter';
-import { SigningError } from './txErrors';
+import type { WalletAdapter } from './wallet/port';
 
 /**
  * A contract call has three waits, and they are not the same wait.
@@ -22,15 +21,22 @@ import { SigningError } from './txErrors';
 export type TxPhase = 'preparing' | 'signing' | 'settling';
 
 /** One wording per phase, so no screen composes its own. */
-export const TX_PHASE_LABEL: Record<TxPhase, string> = {
-  preparing: 'Preparing…',
-  signing: 'Confirm in Freighter…',
-  settling: 'Settling on-chain…',
-};
+export function phaseLabel(phase: TxPhase, wallet: string): string {
+  switch (phase) {
+    case 'preparing':
+      return 'Preparing…';
+    case 'signing':
+      return `Confirm in ${wallet}…`;
+    case 'settling':
+      return 'Settling on-chain…';
+  }
+}
 
 export interface InvokeOptions {
   /** The account that pays for and authorizes the call. */
   publicKey: string;
+  /** The wallet that signs for it. */
+  wallet: WalletAdapter;
   /** Called as the call moves between waits, for the button that started it. */
   onPhase?: (phase: TxPhase) => void;
 }
@@ -40,15 +46,6 @@ const VALID_FOR_SECONDS = 120;
 
 const POLL_POLICY = pollPolicyFor(VALID_FOR_SECONDS);
 
-/** Freighter's code for a request the user turned down (its `FreighterApiDeclinedError`). */
-const FREIGHTER_DECLINED = -4;
-
-/** The error for a signing step that returned no signed transaction. */
-export function signingError(error: { code: number; message: string } | undefined): SigningError {
-  if (!error) return new SigningError('Freighter returned no signed transaction.', false);
-  return new SigningError(error.message, error.code === FREIGHTER_DECLINED);
-}
-
 /** Wait again for a transaction whose outcome was left unknown. */
 export function confirmTransaction(hash: string, validUntil: number): Promise<string> {
   const server = rpcServer();
@@ -56,7 +53,7 @@ export function confirmTransaction(hash: string, validUntil: number): Promise<st
 }
 
 /**
- * Single write path for every contract call the dApp signs with Freighter:
+ * Single write path for every contract call the dApp signs:
  * prepare (build, simulate, pad the fee) -> sign -> send -> poll. Everything but
  * the signature is `@sabai/soroban`.
  */
@@ -70,21 +67,11 @@ export async function invokeContract(call: ContractCall, opts: InvokeOptions): P
   });
 
   opts.onPhase?.('signing');
-  let signed: Awaited<ReturnType<typeof signTransaction>>;
-  try {
-    signed = await signTransaction(prepared.toXDR(), {
-      networkPassphrase: NETWORK_PASSPHRASE,
-      address: opts.publicKey,
-    });
-  } catch (e) {
-    throw new SigningError(e instanceof Error ? e.message : 'Freighter did not respond', false);
-  }
-  if (signed.error || !signed.signedTxXdr) throw signingError(signed.error);
+  const signed = await opts.wallet.signTransaction(prepared.toXDR(), {
+    networkPassphrase: NETWORK_PASSPHRASE,
+    address: opts.publicKey,
+  });
 
   opts.onPhase?.('settling');
-  return submit(
-    TransactionBuilder.fromXDR(signed.signedTxXdr, NETWORK_PASSPHRASE),
-    server,
-    POLL_POLICY,
-  );
+  return submit(TransactionBuilder.fromXDR(signed, NETWORK_PASSPHRASE), server, POLL_POLICY);
 }

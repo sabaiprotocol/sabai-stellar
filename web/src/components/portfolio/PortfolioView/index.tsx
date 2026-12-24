@@ -41,7 +41,7 @@ const REWARDS_DONE: Record<'claim' | 'settle', string> = {
 /** The user's position as a property card, plus their open secondary-market
  *  orders on a second tab. */
 export function PortfolioView() {
-  const { status, address, shareBalance, balanceError, refreshBalances } = useWallet();
+  const { wallet, status, address, shareBalance, balanceError, refreshBalances } = useWallet();
   const [tab, setTab] = useState<TabValue>('assets');
   const saleQuery = useSaleState();
   const sale = saleQuery.data ?? null;
@@ -113,7 +113,7 @@ export function PortfolioView() {
         <main className={styles.layout}>
           <ConnectCard
             title='My portfolio'
-            text={`Connect your Freighter wallet to see your ${DEMO_ASSET.symbol} position, ownership share and balances.`}
+            text={`Connect your ${wallet.name} wallet to see your ${DEMO_ASSET.symbol} position, ownership share and balances.`}
           />
         </main>
         {modals}

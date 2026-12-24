@@ -2,12 +2,12 @@
 
 import { Modal } from '@/components/modals/Modal';
 import { Button } from '@/components/UI/Button';
-import type { WalletStatus } from '@/lib/session';
+import type { WalletAdapter } from '@/lib/wallet/port';
+import type { WalletStatus } from '@/lib/wallet/session';
 import styles from './ConnectModal.module.scss';
 
-const FREIGHTER_URL = 'https://www.freighter.app/';
-
 interface Props {
+  wallet: WalletAdapter;
   installed: boolean | null;
   status: WalletStatus;
   network: string | null;
@@ -17,7 +17,15 @@ interface Props {
 }
 
 /** Wallet picker, scoped to the one wallet this dApp supports. */
-export function ConnectModal({ installed, status, network, error, onConnect, onClose }: Props) {
+export function ConnectModal({
+  wallet,
+  installed,
+  status,
+  network,
+  error,
+  onConnect,
+  onClose,
+}: Props) {
   return (
     <Modal
       label='Connect a wallet'
@@ -54,7 +62,7 @@ export function ConnectModal({ installed, status, network, error, onConnect, onC
                 </svg>
               </span>
               <div>
-                <div className={styles.walletName}>Freighter</div>
+                <div className={styles.walletName}>{wallet.name}</div>
                 <div className={styles.walletMeta} role='status'>
                   {installed === null && 'Checking extension…'}
                   {installed === false && 'Extension not detected'}
@@ -79,12 +87,7 @@ export function ConnectModal({ installed, status, network, error, onConnect, onC
               </Button>
             )}
             {installed === false && (
-              <a
-                className={styles.installLink}
-                href={FREIGHTER_URL}
-                target='_blank'
-                rel='noreferrer'
-              >
+              <a className={styles.installLink} href={wallet.url} target='_blank' rel='noreferrer'>
                 Install ↗
               </a>
             )}
@@ -97,7 +100,7 @@ export function ConnectModal({ installed, status, network, error, onConnect, onC
           )}
           {status === 'wrong-network' && (
             <p className={styles.warning} role='alert'>
-              Freighter is on <b>{network}</b>. Open the extension, switch the network to{' '}
+              {wallet.name} is on <b>{network}</b>. Open the extension, switch the network to{' '}
               <b>Testnet</b> and press Connect again.
             </p>
           )}

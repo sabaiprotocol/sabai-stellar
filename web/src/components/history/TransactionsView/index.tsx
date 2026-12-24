@@ -200,7 +200,7 @@ function summaryFor(tab: TabValue, rows: ActivityRecord[]) {
 }
 
 export function TransactionsView() {
-  const { status, address } = useWallet();
+  const { wallet, status, address } = useWallet();
   // Keyed by address: another wallet's history is never shown under this one.
   const activity = useActivity(address);
   const batch = activity.data ?? null;
@@ -211,7 +211,7 @@ export function TransactionsView() {
       <main className={styles.layout}>
         <ConnectCard
           title='Transactions'
-          text='Connect your Freighter wallet to read its on-chain activity straight from the Soroban contracts.'
+          text={`Connect your ${wallet.name} wallet to read its on-chain activity straight from the Soroban contracts.`}
         />
       </main>
     );
