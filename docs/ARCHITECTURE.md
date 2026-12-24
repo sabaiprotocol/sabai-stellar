@@ -63,8 +63,8 @@ call stack enter the same contract again. The two calls never overlap:
 
 - When shares move, the token *gives* the balances to the distributor. The
   distributor reads nothing back.
-- The distributor reads the token only in `claim` or `settle`, which a holder
-  calls. The token never calls these functions.
+- The distributor reads the token in `claim`, `settle`, `deposit` and its
+  constructor. The token never calls these functions. It calls only `sync`.
 
 The interfaces are declared one time, in `contracts/interfaces`. Both contracts
 compile against them.
@@ -91,8 +91,8 @@ No other service keeps these events.
 | `packages/bindings/*` | contract clients, generated from the wasm | the Stellar SDK |
 | `packages/chain` | networks, the deployment record, the payment asset, amounts | nothing |
 | `packages/soroban` | contract calls, reads, transactions, events | `chain`, bindings, the Stellar SDK |
-| `web` | the dApp | `chain`, `soroban`, bindings |
-| `scripts` | deployment, administration and testnet drills | `chain`, `soroban`, bindings |
+| `web` | the dApp | `chain`, `soroban`, bindings, the Stellar SDK, Stellar Wallets Kit |
+| `scripts` | deployment, administration and testnet drills | `chain`, `soroban`, bindings, the Stellar SDK |
 | `packages/not-installed` | an empty package in place of wallet SDKs that the app does not use | nothing |
 
 `packages/soroban` has no React, no DOM, no file access and no keys. Thus the

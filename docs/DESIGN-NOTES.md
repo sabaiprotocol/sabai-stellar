@@ -308,7 +308,8 @@ make an arbitrary address eligible: the admin admits it as protocol
 infrastructure. The split does give one benefit. The two are different storage
 maps. Different keys write them, and they emit different events. Thus an auditor
 who reads the log can always distinguish an investor admitted after a KYC
-decision from an address that the operator let through. To enforce the
+decision from an address that the
+admin admitted as infrastructure. To enforce the
 difference, and not only show it, the entry needs a real identity claim. That is
 the compliance-module work in the roadmap.
 
