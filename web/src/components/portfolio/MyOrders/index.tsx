@@ -8,8 +8,8 @@ import { Notice } from '@/components/UI/Notice';
 import { PAYMENT_ASSET } from '@/config/deployment';
 import { DEMO_ASSET } from '@/constants/asset';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
+import type { Order } from '@/lib/chain';
 import { formatDate, formatPayment, ledgerTime, stroopsToAmount } from '@/lib/format';
-import type { Order } from '@/lib/stellar';
 import styles from './MyOrders.module.scss';
 
 interface Props {

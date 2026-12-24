@@ -3,8 +3,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useTxAction } from '@/hooks/useTxAction';
-import { registryCall } from '@/lib/calls';
-import type { GateStatus } from '@/lib/stellar';
+import type { GateStatus } from '@/lib/chain';
+import { registryCall } from '@/lib/chain';
 import { readFailure, useGateStatus } from '@/queries/chain';
 import { chainKeys } from '@/queries/keys';
 

@@ -1,14 +1,13 @@
+import { stroopsToDecimal } from '@sabai/chain';
 import { Address, Contract, Keypair, nativeToScVal, type rpc, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { DEPLOYMENT } from '@/config/deployment';
 import {
   activityOf,
   allFilters,
-  batchNotice,
   buyFilters,
   type ContractEvent,
   decodeContractEvent,
-  decodeRawActivity,
+  decodeRawActivity as decodeRaw,
   EventDecodeError,
   type EventSource,
   fetchActivity,
@@ -22,9 +21,14 @@ import {
   readEvents,
   retainedRange,
   walletFilters,
-} from './events';
+} from '../src/index.ts';
+import { CONTRACTS } from './deployment.ts';
 
-const { assetSale: SALE, exchange: EXCHANGE, rewards: REWARDS } = DEPLOYMENT.contracts;
+const { assetSale: SALE, exchange: EXCHANGE, rewards: REWARDS } = CONTRACTS;
+
+/** Payments the way an app would print them. */
+const inXlm = (stroops: bigint) => `${stroopsToDecimal(stroops).replace(/\.?0+$/, '')} XLM`;
+const decodeRawActivity = (e: rpc.Api.EventResponse) => decodeRaw(e, inXlm);
 
 const ALICE = Keypair.random().publicKey();
 const BOB = Keypair.random().publicKey();
@@ -273,24 +277,6 @@ describe('decodeRawActivity', () => {
   });
 });
 
-describe('batchNotice', () => {
-  it('is null for a complete batch', () => {
-    expect(batchNotice({ truncated: false, undecoded: 0 })).toBeNull();
-  });
-
-  it('says what was left out, and how much', () => {
-    expect(batchNotice({ truncated: true, undecoded: 0 })).toBe(
-      'The oldest events in the window were left out to keep the read small.',
-    );
-    expect(batchNotice({ truncated: false, undecoded: 1 })).toBe(
-      '1 event could not be read and is not listed.',
-    );
-    expect(batchNotice({ truncated: true, undecoded: 3 })).toBe(
-      'The oldest events in the window were left out to keep the read small. 3 events could not be read and are not listed.',
-    );
-  });
-});
-
 describe('filters', () => {
   const mine = [
     buy(ALICE, 1n, 100n, 2n),
@@ -312,21 +298,21 @@ describe('filters', () => {
   ];
 
   it('the wallet filter matches every event naming the wallet', () => {
-    for (const e of mine) expect(matches(walletFilters(ALICE), e), e.id).toBe(true);
+    for (const e of mine) expect(matches(walletFilters(CONTRACTS, ALICE), e), e.id).toBe(true);
   });
 
   it('the wallet filter matches nothing else', () => {
-    for (const e of others) expect(matches(walletFilters(ALICE), e), e.id).toBe(false);
+    for (const e of others) expect(matches(walletFilters(CONTRACTS, ALICE), e), e.id).toBe(false);
   });
 
   it('does not match an event of the right shape from another contract', () => {
     const spoof = event(REWARDS, [sym('buy'), addr(ALICE)], vec(i128(1n), i128(1n), i128(0n)));
-    expect(matches(walletFilters(ALICE), spoof)).toBe(false);
-    expect(matches(buyFilters(), spoof)).toBe(false);
+    expect(matches(walletFilters(CONTRACTS, ALICE), spoof)).toBe(false);
+    expect(matches(buyFilters(CONTRACTS), spoof)).toBe(false);
   });
 
   it('stays inside what one getEvents request accepts', () => {
-    const filters = walletFilters(ALICE);
+    const filters = walletFilters(CONTRACTS, ALICE);
     expect(filters.length).toBeLessThanOrEqual(5);
     for (const f of filters) {
       expect(f.contractIds?.length).toBeLessThanOrEqual(5);
@@ -335,15 +321,15 @@ describe('filters', () => {
   });
 
   it('the buy filter matches purchases by anyone and only purchases', () => {
-    expect(matches(buyFilters(), buy(ALICE, 1n, 100n, 2n))).toBe(true);
-    expect(matches(buyFilters(), buy(BOB, 1n, 100n, 2n))).toBe(true);
-    expect(matches(buyFilters(), sell(ALICE, 1n, 95n))).toBe(false);
+    expect(matches(buyFilters(CONTRACTS), buy(ALICE, 1n, 100n, 2n))).toBe(true);
+    expect(matches(buyFilters(CONTRACTS), buy(BOB, 1n, 100n, 2n))).toBe(true);
+    expect(matches(buyFilters(CONTRACTS), sell(ALICE, 1n, 95n))).toBe(false);
   });
 
   it('the admin filter takes everything from the three money contracts', () => {
-    for (const e of [...mine, ...others]) expect(matches(allFilters(), e)).toBe(true);
-    const registryEvent = event(DEPLOYMENT.contracts.registry, [sym('registered')], addr(ALICE));
-    expect(matches(allFilters(), registryEvent)).toBe(false);
+    for (const e of [...mine, ...others]) expect(matches(allFilters(CONTRACTS), e)).toBe(true);
+    const registryEvent = event(CONTRACTS.registry, [sym('registered')], addr(ALICE));
+    expect(matches(allFilters(CONTRACTS), registryEvent)).toBe(false);
   });
 });
 
@@ -589,7 +575,7 @@ describe('readEvents', () => {
 
   it('starts one lookback window behind the tip', async () => {
     const { source, requests } = fakeSource({ latest: 500_000, oldest: 100_000, events: [] });
-    await readEvents(source, allFilters());
+    await readEvents(source, allFilters(CONTRACTS));
     expect(requests[0]).toMatchObject({ startLedger: 500_000 - LOOKBACK_LEDGERS });
   });
 
@@ -597,7 +583,7 @@ describe('readEvents', () => {
     const tip = 500_000;
     const newest = at(tip - 5);
     const { source, requests } = fakeSource({ latest: tip, oldest: 100_000, events: [newest] });
-    const { events, truncated } = await readEvents(source, allFilters());
+    const { events, truncated } = await readEvents(source, allFilters(CONTRACTS));
     // The window is wider than one scan, and the only event is in the second.
     expect(requests.length).toBeGreaterThan(1);
     expect(events.map((e) => e.id)).toEqual([newest.id]);
@@ -608,7 +594,7 @@ describe('readEvents', () => {
     // A freshly reset testnet: the chain is younger than the lookback.
     const chain = { latest: 900, oldest: 2, events: [at(10), at(800)] };
     const { source, requests } = fakeSource(chain);
-    const { events } = await readEvents(source, allFilters());
+    const { events } = await readEvents(source, allFilters(CONTRACTS));
     expect(requests[0]).toMatchObject({ startLedger: 2 });
     expect(events).toHaveLength(2);
   });
@@ -619,7 +605,7 @@ describe('readEvents', () => {
     const health = source.getHealth;
     // Health is one ledger stale by the time the events are asked for.
     source.getHealth = async () => ({ ...(await health()), oldestLedger: 489_999 });
-    const { events } = await readEvents(source, allFilters());
+    const { events } = await readEvents(source, allFilters(CONTRACTS));
     expect(requests.map((r) => r.startLedger)).toEqual([489_999, 490_000]);
     expect(events).toHaveLength(1);
   });
@@ -629,7 +615,7 @@ describe('readEvents', () => {
     source.getEvents = async () => {
       throw new Error('503 from RPC');
     };
-    await expect(readEvents(source, allFilters())).rejects.toThrow('503 from RPC');
+    await expect(readEvents(source, allFilters(CONTRACTS))).rejects.toThrow('503 from RPC');
   });
 
   it('keeps the NEWEST events and says so when the window holds too many', async () => {
@@ -637,7 +623,7 @@ describe('readEvents', () => {
     const total = MAX_EVENTS + PAGE_LIMIT + 7;
     const events = Array.from({ length: total }, (_, i) => at(tip - total + i));
     const { source } = fakeSource({ latest: tip, oldest: 100_000, events });
-    const read = await readEvents(source, allFilters());
+    const read = await readEvents(source, allFilters(CONTRACTS));
     expect(read.truncated).toBe(true);
     expect(read.events).toHaveLength(MAX_EVENTS);
     expect(read.events[read.events.length - 1]?.id).toBe(events[total - 1]?.id);
@@ -648,7 +634,7 @@ describe('readEvents', () => {
     const tip = 500_000;
     // One ledger per request never gets through a day of them.
     const { source, requests } = fakeSource({ latest: tip, oldest: 100_000, events: [], scan: 1 });
-    await expect(readEvents(source, allFilters())).rejects.toThrow(/without an indexer/);
+    await expect(readEvents(source, allFilters(CONTRACTS))).rejects.toThrow(/without an indexer/);
     expect(requests).toHaveLength(MAX_REQUESTS);
   });
 
@@ -666,7 +652,7 @@ describe('readEvents', () => {
         oldestLedgerCloseTime: '0',
       };
     };
-    await readEvents(source, allFilters());
+    await readEvents(source, allFilters(CONTRACTS));
     expect(requests).toHaveLength(2);
   });
 });
@@ -680,8 +666,8 @@ describe('fetching views', () => {
       { ...claim(ALICE, 55n), ledger: tip - 10 },
     ].map((e) => ({ ...e, id: eventId(e.ledger) }));
     const { source, requests } = fakeSource({ latest: tip, oldest: 100_000, events });
-    const batch = await fetchActivity(ALICE, source);
-    expect(requests[0]?.filters).toEqual(walletFilters(ALICE));
+    const batch = await fetchActivity(source, CONTRACTS, ALICE);
+    expect(requests[0]?.filters).toEqual(walletFilters(CONTRACTS, ALICE));
     expect(batch.items.map((r) => r.kind)).toEqual(['claim', 'buy']);
     expect(batch).toMatchObject({ truncated: false, undecoded: 0 });
   });
@@ -695,11 +681,11 @@ describe('fetching views', () => {
       ledger: tip - 20,
     };
     const { source } = fakeSource({ latest: tip, oldest: 100_000, events: [good, bad] });
-    const batch = await fetchActivity(ALICE, source);
+    const batch = await fetchActivity(source, CONTRACTS, ALICE);
     expect(batch.items).toHaveLength(1);
     expect(batch.undecoded).toBe(1);
 
-    const buys = await fetchRecentBuys(8, source);
+    const buys = await fetchRecentBuys(source, CONTRACTS);
     expect(buys.items).toHaveLength(1);
     expect(buys.undecoded).toBe(1);
   });
@@ -712,8 +698,8 @@ describe('fetching views', () => {
       ledger: tip - 100 + i,
     }));
     const { source, requests } = fakeSource({ latest: tip, oldest: 100_000, events });
-    const batch = await fetchRecentBuys(8, source);
-    expect(requests[0]?.filters).toEqual(buyFilters());
+    const batch = await fetchRecentBuys(source, CONTRACTS);
+    expect(requests[0]?.filters).toEqual(buyFilters(CONTRACTS));
     expect(batch.items.map((b) => b.amount)).toEqual([12n, 11n, 10n, 9n, 8n, 7n, 6n, 5n]);
   });
 
@@ -722,10 +708,10 @@ describe('fetching views', () => {
     const events = [
       event(SALE, [sym('availability_changed')], xdr.ScVal.scvBool(false), tip - 30),
       event(EXCHANGE, [sym('availability_changed')], xdr.ScVal.scvBool(true), tip - 20),
-      event(DEPLOYMENT.contracts.registry, [sym('registered')], addr(ALICE), tip - 10),
+      event(CONTRACTS.registry, [sym('registered')], addr(ALICE), tip - 10),
     ];
     const { source } = fakeSource({ latest: tip, oldest: 100_000, events });
-    const batch = await fetchAllActivity(source);
+    const batch = await fetchAllActivity(source, CONTRACTS, inXlm);
     expect(batch.items.map((e) => e.contractId)).toEqual([EXCHANGE, SALE]);
   });
 });

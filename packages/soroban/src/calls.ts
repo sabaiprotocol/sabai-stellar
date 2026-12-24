@@ -1,8 +1,8 @@
 import type { xdr } from '@stellar/stellar-sdk';
 import type { AssembledTransaction, MethodOptions } from '@stellar/stellar-sdk/contract';
-import { exchangeClient, registryClient, rewardsClient, saleClient } from './stellar';
+import type { SorobanClients } from './clients.ts';
 
-/** One contract invocation, encoded and ready for the write path in lib/tx. */
+/** One contract invocation, encoded and ready for the write path in tx/build. */
 export interface ContractCall {
   contractId: string;
   method: string;
@@ -37,7 +37,7 @@ interface GeneratedClient {
  * Typed call builder for one contract.
  *
  * Writes cannot use the generated methods themselves - those simulate and
- * submit without padding the resource fee (see lib/tx). What they can use is
+ * submit without padding the resource fee (see tx/build). What they can use is
  * everything the bindings know about the interface: the method name is checked
  * against the client's own methods, the argument object against that method's
  * parameter type, and the encoding is done by the client's contract spec. A
@@ -58,7 +58,12 @@ function callsTo<Client extends GeneratedClient>(client: () => Client) {
   };
 }
 
-export const saleCall = callsTo(saleClient);
-export const exchangeCall = callsTo(exchangeClient);
-export const rewardsCall = callsTo(rewardsClient);
-export const registryCall = callsTo(registryClient);
+/** The typed call builders of one deployment, a contract each. */
+export function contractCalls(clients: SorobanClients) {
+  return {
+    saleCall: callsTo(clients.sale),
+    exchangeCall: callsTo(clients.exchange),
+    rewardsCall: callsTo(clients.rewards),
+    registryCall: callsTo(clients.registry),
+  };
+}

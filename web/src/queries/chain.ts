@@ -1,21 +1,23 @@
 'use client';
 
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { fetchActivity, fetchAllActivity, fetchRecentBuys } from '@/lib/events';
 import {
+  fetchActivity,
   fetchAdminState,
+  fetchAllActivity,
   fetchBuybackPool,
   fetchBuybackQuote,
   fetchExchangeConfig,
   fetchGateStatus,
   fetchHeldShares,
   fetchOrders,
+  fetchRecentBuys,
   fetchRewards,
   fetchSaleState,
   fetchShareBalance,
   fetchTerms,
   fetchXlmBalance,
-} from '@/lib/stellar';
+} from '@/lib/chain';
 import { chainKeys } from './keys';
 
 /**
@@ -67,7 +69,7 @@ export function useTerms() {
 export function useRecentBuys() {
   return useQuery({
     queryKey: chainKeys.recentBuys,
-    queryFn: () => fetchRecentBuys(),
+    queryFn: fetchRecentBuys,
     refetchInterval: POLL_MS,
   });
 }
@@ -82,7 +84,7 @@ export function useAdminState(enabled: boolean) {
 export function useAdminFeed(enabled: boolean) {
   return useQuery({
     queryKey: chainKeys.adminFeed,
-    queryFn: enabled ? () => fetchAllActivity() : skipToken,
+    queryFn: enabled ? fetchAllActivity : skipToken,
   });
 }
 

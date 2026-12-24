@@ -11,7 +11,7 @@ import { PAYMENT_ASSET } from '@/config/deployment';
 import { DEMO_ASSET } from '@/constants/asset';
 import { useTxAction } from '@/hooks/useTxAction';
 import { useWallet } from '@/hooks/useWallet';
-import { exchangeCall } from '@/lib/calls';
+import { exchangeCall } from '@/lib/chain';
 import {
   amountToStroops,
   clampAmount,

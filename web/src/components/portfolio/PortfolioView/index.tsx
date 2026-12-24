@@ -21,7 +21,7 @@ import { EXPLORER } from '@/config/network';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/constants/asset';
 import { useTxAction } from '@/hooks/useTxAction';
 import { useWallet } from '@/hooks/useWallet';
-import { exchangeCall, rewardsCall } from '@/lib/calls';
+import { exchangeCall, rewardsCall } from '@/lib/chain';
 import { formatAmount, formatPayment, formatStroops, shortAddress } from '@/lib/format';
 import { readFailure, useHeldShares, useOrders, useRewards, useSaleState } from '@/queries/chain';
 import styles from './PortfolioView.module.scss';

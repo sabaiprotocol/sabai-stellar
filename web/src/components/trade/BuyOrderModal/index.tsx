@@ -12,9 +12,9 @@ import { DEMO_ASSET } from '@/constants/asset';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { useWallet } from '@/hooks/useWallet';
-import { exchangeCall } from '@/lib/calls';
+import type { Order } from '@/lib/chain';
+import { exchangeCall } from '@/lib/chain';
 import { clampAmount, formatPayment, plural, shortAddress } from '@/lib/format';
-import type { Order } from '@/lib/stellar';
 import { useOrders } from '@/queries/chain';
 import styles from './BuyOrderModal.module.scss';
 

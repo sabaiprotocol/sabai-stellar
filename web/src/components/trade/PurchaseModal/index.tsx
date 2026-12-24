@@ -13,7 +13,7 @@ import { DEMO_ASSET, TOTAL_SHARES } from '@/constants/asset';
 import { useKycGate } from '@/hooks/useKycGate';
 import { useTxAction } from '@/hooks/useTxAction';
 import { useWallet } from '@/hooks/useWallet';
-import { saleCall } from '@/lib/calls';
+import { saleCall } from '@/lib/chain';
 import { clampAmount, formatBalance, formatPayment, plural } from '@/lib/format';
 import { readFailure, useSaleState } from '@/queries/chain';
 import styles from './PurchaseModal.module.scss';

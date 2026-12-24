@@ -19,6 +19,7 @@
     "@sabai/bindings-rewards": "*",
     "@sabai/bindings-share-token": "*",
     "@sabai/chain": "*",
+    "@sabai/soroban": "*",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.5.0",
     "@tanstack/react-query": "^5.108.4",

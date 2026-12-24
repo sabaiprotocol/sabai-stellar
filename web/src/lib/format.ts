@@ -1,6 +1,7 @@
 import { decimalToStroops, MAX_STROOPS, stroopsToDecimal } from '@sabai/chain';
+import { bytesToHex, type EventBatch, OutcomeUnknown } from '@sabai/soroban';
 import { PAYMENT_ASSET } from '../config/deployment';
-import { OutcomeUnknown, SigningError } from './txErrors';
+import { SigningError } from './txErrors';
 
 /** 1000000000n -> "100" ; 1234567n -> "0.1234567" (trailing zeros trimmed). */
 export function stroopsToAmount(stroops: bigint): string {
@@ -253,12 +254,22 @@ export function txFailure(error: unknown): TxFailure {
 }
 
 /**
- * Bytes as lower-case hex - a document or wasm hash.
- *
- * Not `toString('hex')`: contract reads return a plain `Uint8Array`, whose
- * `toString` ignores the argument and answers "171,171,...". The generated
- * bindings type such a field as `Buffer`, so the compiler does not object.
+ * What a batch leaves out, in one sentence for under the list it fills - or
+ * null when it is complete. Every view of events says it the same way.
  */
-export function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+export function batchNotice(
+  batch: Pick<EventBatch<unknown>, 'truncated' | 'undecoded'>,
+): string | null {
+  const parts: string[] = [];
+  if (batch.truncated) {
+    parts.push('The oldest events in the window were left out to keep the read small.');
+  }
+  if (batch.undecoded > 0) {
+    parts.push(
+      `${plural(batch.undecoded, 'event')} could not be read and ${batch.undecoded === 1 ? 'is' : 'are'} not listed.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
 }
+
+export { bytesToHex };

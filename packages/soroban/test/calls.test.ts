@@ -1,7 +1,12 @@
+import { TESTNET } from '@sabai/chain';
 import { Address, Keypair, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { DEPLOYMENT } from '@/config/deployment';
-import { type ContractCall, exchangeCall, registryCall, rewardsCall, saleCall } from './calls';
+import { type ContractCall, contractCalls, sorobanClients } from '../src/index.ts';
+import { CONTRACTS } from './deployment.ts';
+
+const { saleCall, exchangeCall, rewardsCall, registryCall } = contractCalls(
+  sorobanClients(TESTNET, CONTRACTS),
+);
 
 const WHO = Keypair.random().publicKey();
 
@@ -19,7 +24,7 @@ function expectCall(call: ContractCall, contractId: string, method: string, args
   expect(base64(call.args)).toEqual(base64(args));
 }
 
-const { assetSale, exchange, rewards, registry } = DEPLOYMENT.contracts;
+const { assetSale, exchange, rewards, registry } = CONTRACTS;
 
 describe('typed contract calls', () => {
   it('asset-sale', () => {

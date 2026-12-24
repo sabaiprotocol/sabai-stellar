@@ -1,5 +1,5 @@
 import type { IconName } from '@/assets/sprite/types';
-import { hasConsoleAccess } from '@/lib/stellar';
+import { hasConsoleAccess } from '@/lib/access';
 
 export interface NavItem {
   href: string;

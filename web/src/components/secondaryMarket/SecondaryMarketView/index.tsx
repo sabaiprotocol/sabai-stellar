@@ -12,8 +12,8 @@ import { EmptyCard, EmptyText } from '@/components/UI/EmptyCard';
 import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET } from '@/constants/asset';
 import { useWallet } from '@/hooks/useWallet';
+import type { Order } from '@/lib/chain';
 import { formatBps, formatPayment, plural, stroopsToAmount } from '@/lib/format';
-import type { Order } from '@/lib/stellar';
 import { readFailure, useExchangeConfig, useOrders, useSaleState } from '@/queries/chain';
 import styles from './SecondaryMarketView.module.scss';
 

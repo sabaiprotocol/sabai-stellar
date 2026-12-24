@@ -1,7 +1,8 @@
+import { OutcomeUnknown } from '@sabai/soroban';
 import { describe, expect, it } from 'vitest';
 import { DECLINED_MESSAGE } from '@/lib/format';
 import type { TxPhase } from '@/lib/tx';
-import { OutcomeUnknown, SigningError } from '@/lib/txErrors';
+import { SigningError } from '@/lib/txErrors';
 import { type LastTx, runTx, type TxState, visibleTx } from '.';
 
 const HASH = 'cd'.repeat(32);

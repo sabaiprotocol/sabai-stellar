@@ -3,8 +3,7 @@
 import { LoadError } from '@/components/UI/Notice';
 import { EXPLORER } from '@/config/network';
 import { DEMO_ASSET } from '@/constants/asset';
-import { batchNotice } from '@/lib/events';
-import { formatPayment, formatTime, shortAddress } from '@/lib/format';
+import { batchNotice, formatPayment, formatTime, shortAddress } from '@/lib/format';
 import { readFailure, useRecentBuys } from '@/queries/chain';
 import styles from './RecentPurchases.module.scss';
 

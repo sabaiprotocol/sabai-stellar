@@ -10,8 +10,8 @@ import { ConnectCard } from '@/components/wallet/ConnectCard';
 import { EXPLORER } from '@/config/network';
 import { DEMO_ASSET } from '@/constants/asset';
 import { useWallet } from '@/hooks/useWallet';
-import { type ActivityRecord, batchNotice } from '@/lib/events';
-import { formatDateTime, formatPayment, shortAddress } from '@/lib/format';
+import type { ActivityRecord } from '@/lib/chain';
+import { batchNotice, formatDateTime, formatPayment, shortAddress } from '@/lib/format';
 import { readFailure, useActivity } from '@/queries/chain';
 import styles from './TransactionsView.module.scss';
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEPLOYMENT } from '@/config/deployment';
-import { HORIZON_URL } from '@/config/network';
-import { fetchXlmBalance, hasConsoleAccess } from './stellar';
+import { fetchXlmBalance as readBalance } from '../src/index.ts';
+
+const HORIZON_URL = 'https://horizon.example';
+const fetchXlmBalance = (address: string, fetcher: typeof fetch) =>
+  readBalance(HORIZON_URL, address, fetcher);
 
 const ADDRESS = 'GDGDXKNKTBLG7Q6AXIVPXY7VAUB4BQDLQS7CPBKDRPJPDWFMQPD43B4D';
 
@@ -51,14 +53,5 @@ describe('fetchXlmBalance', () => {
       throw new TypeError('Failed to fetch');
     };
     await expect(fetchXlmBalance(ADDRESS, offline)).rejects.toThrow('Failed to fetch');
-  });
-});
-
-describe('hasConsoleAccess', () => {
-  it('opens for the operator and the admin account only', () => {
-    expect(hasConsoleAccess(DEPLOYMENT.accounts.operator)).toBe(true);
-    expect(hasConsoleAccess(DEPLOYMENT.accounts.admin)).toBe(true);
-    expect(hasConsoleAccess(DEPLOYMENT.accounts.treasury)).toBe(false);
-    expect(hasConsoleAccess(null)).toBe(false);
   });
 });

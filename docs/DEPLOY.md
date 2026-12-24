@@ -21,7 +21,7 @@ directory twice:
 | What reaches out | Where it goes |
 | --- | --- |
 | [`web/src/config/deployment.ts`](../web/src/config/deployment.ts), the one module that imports the deployment record | `deployments/testnet.json` at the repository root — the contract addresses, the recorded wasm hashes and protocol, and the asset's figures as deployed |
-| `@sabai/bindings-*` and `@sabai/chain` dependencies | `packages/bindings/*` and `packages/chain`, resolved from the repository root |
+| `@sabai/bindings-*`, `@sabai/chain` and `@sabai/soroban` dependencies | `packages/bindings/*`, `packages/chain` and `packages/soroban`, resolved from the repository root |
 
 The hash of the anchored legal documents is not read from that file: the app
 reads it live, from `share_token.terms()`.

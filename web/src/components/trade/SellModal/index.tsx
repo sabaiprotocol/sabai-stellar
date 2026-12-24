@@ -10,7 +10,7 @@ import { PAYMENT_ASSET } from '@/config/deployment';
 import { DEMO_ASSET } from '@/constants/asset';
 import { useTxAction } from '@/hooks/useTxAction';
 import { useWallet } from '@/hooks/useWallet';
-import { saleCall } from '@/lib/calls';
+import { saleCall } from '@/lib/chain';
 import { clampAmount, formatBps, formatPayment, formatStroops, plural } from '@/lib/format';
 import { readFailure, useBuybackPool, useBuybackQuote, useSaleState } from '@/queries/chain';
 import styles from './SellModal.module.scss';

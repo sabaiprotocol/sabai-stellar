@@ -11,7 +11,8 @@
     "web",
     "scripts",
     "packages/bindings/*",
-    "packages/chain"
+    "packages/chain",
+    "packages/soroban"
   ],
   "scripts": {
     "lint": "biome check .",

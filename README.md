@@ -531,6 +531,7 @@ scripts/               deploy, bindings, smoke test, wasm verification (TypeScri
 web/                   Next.js dApp: Freighter, Soroban RPC, no backend
 packages/bindings/     generated typed clients, committed so the app builds without Rust
 packages/chain/        network profile, deployment record, payment asset and amounts, shared by web and scripts
+packages/soroban/      calls, reads, transactions and events of the five contracts, used by web
 deployments/           testnet.json: addresses, wasm hashes, roles, configuration
 docs/                  architecture, fee measurement, KYC, governance, legal structure, hosting
   legal/                 the reference legal pack; 03-06 are what the ledger anchors

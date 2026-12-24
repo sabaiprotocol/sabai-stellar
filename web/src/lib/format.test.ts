@@ -3,11 +3,10 @@ import * as exchange from '@sabai/bindings-exchange';
 import * as registry from '@sabai/bindings-registry';
 import * as rewards from '@sabai/bindings-rewards';
 import * as shareToken from '@sabai/bindings-share-token';
-import { nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import {
   amountToStroops,
-  bytesToHex,
+  batchNotice,
   CONTRACT_ERRORS,
   clampAmount,
   DECLINED_MESSAGE,
@@ -316,9 +315,20 @@ describe('txErrorMessage', () => {
   });
 });
 
-describe('bytesToHex', () => {
-  it('prints a hash read from a contract as hex, leading zeros included', () => {
-    const read = scValToNative(nativeToScVal(new Uint8Array(32).fill(0x0a)));
-    expect(bytesToHex(read)).toBe('0a'.repeat(32));
+describe('batchNotice', () => {
+  it('is null for a complete batch', () => {
+    expect(batchNotice({ truncated: false, undecoded: 0 })).toBeNull();
+  });
+
+  it('says what was left out, and how much', () => {
+    expect(batchNotice({ truncated: true, undecoded: 0 })).toBe(
+      'The oldest events in the window were left out to keep the read small.',
+    );
+    expect(batchNotice({ truncated: false, undecoded: 1 })).toBe(
+      '1 event could not be read and is not listed.',
+    );
+    expect(batchNotice({ truncated: true, undecoded: 3 })).toBe(
+      'The oldest events in the window were left out to keep the read small. 3 events could not be read and are not listed.',
+    );
   });
 });

@@ -147,7 +147,7 @@ describe('who may import whom', () => {
 
 describe('one place for each thing', () => {
   it('the Stellar SDK and the contract bindings are reached through lib', () => {
-    const chain = /^(@stellar\/|@sabai\/bindings-)/;
+    const chain = /^(@stellar\/|@sabai\/(bindings-|soroban$))/;
     expect(wrong((file, to) => chain.test(to) && !file.startsWith('lib/'))).toEqual([]);
   });
 

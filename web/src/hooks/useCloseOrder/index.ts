@@ -3,8 +3,8 @@
 import { useCallback } from 'react';
 import { useTxAction } from '@/hooks/useTxAction';
 import { useWallet } from '@/hooks/useWallet';
-import { exchangeCall } from '@/lib/calls';
-import type { Order } from '@/lib/stellar';
+import type { Order } from '@/lib/chain';
+import { exchangeCall } from '@/lib/chain';
 
 /**
  * Cancel one of the connected wallet's own orders. The escrowed shares come

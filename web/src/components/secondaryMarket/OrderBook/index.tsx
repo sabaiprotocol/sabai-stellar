@@ -10,8 +10,8 @@ import { Spinner } from '@/components/UI/Spinner';
 import { DEMO_ASSET } from '@/constants/asset';
 import { useCloseOrder } from '@/hooks/useCloseOrder';
 import { useWallet } from '@/hooks/useWallet';
+import type { Order } from '@/lib/chain';
 import { formatDate, formatPayment, ledgerTime, shortAddress } from '@/lib/format';
-import type { Order } from '@/lib/stellar';
 import { readFailure, useOrders } from '@/queries/chain';
 import styles from './OrderBook.module.scss';
 

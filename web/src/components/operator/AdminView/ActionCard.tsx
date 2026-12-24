@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { TxFeedback } from '@/components/tx/TxFeedback';
 import { Button } from '@/components/UI/Button';
 import type { TxState, useTxAction } from '@/hooks/useTxAction';
-import type { AdminState } from '@/lib/stellar';
+import type { AdminState } from '@/lib/chain';
 import styles from './AdminView.module.scss';
 import { type AdminAction, actionLabel } from './actions';
 
