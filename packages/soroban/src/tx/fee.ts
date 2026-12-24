@@ -23,19 +23,16 @@ function sorobanDataOf(tx: Transaction): xdr.SorobanTransactionData {
 }
 
 /**
- * Apply a successful simulation to `built` and pad its resource fee.
+ * Raise the resource fee of an assembled transaction by the padding, and
+ * nothing else.
  *
- * The transaction that comes back costs exactly the inclusion fee `built` was
- * given plus the padded resource fee. `TransactionBuilder` adds the resource
+ * The transaction that comes back costs exactly the inclusion fee `assembled`
+ * was given plus the padded resource fee. `TransactionBuilder` adds the resource
  * fee from the Soroban data on its own when it builds, and reads the `fee`
  * option of `cloneFrom` as the per-operation inclusion fee - so the resource
  * fee is taken back out of the assembled total here, or it is charged twice.
  */
-export function assemblePadded(
-  built: Transaction,
-  sim: rpc.Api.SimulateTransactionSuccessResponse,
-): Transaction {
-  const assembled = rpc.assembleTransaction(built, sim).build();
+export function padAssembled(assembled: Transaction): Transaction {
   const sorobanData = sorobanDataOf(assembled);
   const { resourceFee } = sorobanData;
   const inclusionFee = BigInt(assembled.fee) - resourceFee;
@@ -45,4 +42,12 @@ export function assemblePadded(
       .setResourceFee(padResourceFee(resourceFee))
       .build(),
   }).build();
+}
+
+/** Apply a successful simulation to `built` and pad its resource fee. */
+export function assemblePadded(
+  built: Transaction,
+  sim: rpc.Api.SimulateTransactionSuccessResponse,
+): Transaction {
+  return padAssembled(rpc.assembleTransaction(built, sim).build());
 }

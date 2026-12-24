@@ -3,9 +3,9 @@
  *
  * There used to be three copies of this - deploy, smoke-buy and the drills all
  * grew their own - which is how the resource-fee padding ended up in two of
- * them and not the third. The frontend has its own copy in `web/src/lib/tx.ts`
- * because it signs through Freighter rather than with a keypair, and that one
- * is deliberately separate; these are not.
+ * them and not the third. What the web app needs too - the padding and the
+ * reading of result codes - is in `@sabai/soroban`. The keypairs, the retries and
+ * the validity window are this module's own.
  *
  * `signers` is a list rather than one keypair because the admin of this
  * deployment is a 2-of-3 multisig account: its transactions carry two
@@ -17,12 +17,12 @@
  * decide what a refusal proves from those codes and not from the wording of a
  * message, because "it failed" is not evidence of anything in particular.
  */
+import { hostErrors, operationCode, padAssembled, resultCode } from '@sabai/soroban';
 import {
   BASE_FEE,
   Contract,
   type Keypair,
   rpc,
-  SorobanDataBuilder,
   scValToNative,
   type Transaction,
   TransactionBuilder,
@@ -53,14 +53,6 @@ const CONFIRM_GRACE_SECONDS = 30;
 /** Tries at getting a transaction accepted into the queue. */
 const SEND_ATTEMPTS = 5;
 const SEND_RETRY_DELAY_MS = 3000;
-
-/**
- * The simulated refundable fee can come in under what execution actually
- * needs, because state moves between simulate and apply, and the transaction
- * then fails with INSUFFICIENT_REFUNDABLE_FEE. The unused padding is refunded,
- * so this costs nothing in practice.
- */
-const RESOURCE_FEE_PADDING_PERCENT = 130n;
 
 export function server(): rpc.Server {
   const { rpcUrl } = network();
@@ -103,63 +95,6 @@ export class CallFailed extends Error {
   }
 }
 
-/** `txBadAuth`, `txFailed`, ... - the result code of a decoded transaction result. */
-export function resultCode(result: xdr.TransactionResult | undefined): string {
-  return result ? result.result.type : 'unknown';
-}
-
-/**
- * For a transaction that was included and failed: the code of the operation
- * that failed it, such as `invokeHostFunctionTrapped`.
- *
- * `txFailed` alone says only that something inside went wrong. Whether it
- * trapped, ran out of budget or hit an archived entry is one level down, and
- * those are three different stories about the same contract call.
- */
-export function operationCode(result: xdr.TransactionResult | undefined): string | undefined {
-  if (result?.result.type !== 'txFailed') return undefined;
-  for (const operation of result.result.results) {
-    if (operation.type !== 'opInner') return operation.type;
-    const code = operation.tr.value.type;
-    if (!code.endsWith('Success')) return code;
-  }
-  return undefined;
-}
-
-const CAPITAL = /^sce?c?([A-Z])/;
-
-/** `sceAuth` -> `Auth`, `scecInvalidAction` -> `InvalidAction`. */
-function hostName(xdrName: string): string {
-  return xdrName.replace(CAPITAL, '$1');
-}
-
-function describeScError(error: xdr.ScError): string {
-  return error.type === 'sceContract'
-    ? `Error(Contract, #${error.contractCode})`
-    : `Error(${hostName(error.type)}, ${hostName(error.code.name)})`;
-}
-
-/**
- * The errors the host reported while running a transaction, in the notation
- * the host itself prints: `Error(Auth, InvalidAction)`, `Error(Contract, #306)`.
- *
- * This is the only place a failed on-chain transaction says WHY it failed. The
- * result code stops at "trapped", which is what a refused signature, a
- * contract panic and an arithmetic overflow all look like from outside.
- */
-export function hostErrors(events: xdr.DiagnosticEvent[] | undefined): string[] {
-  const found: string[] = [];
-  for (const diagnostic of events ?? []) {
-    const body = diagnostic.event.body.v0;
-    for (const value of [...body.topics, body.data]) {
-      if (value.type !== 'scvError') continue;
-      const text = describeScError(value.error);
-      if (!found.includes(text)) found.push(text);
-    }
-  }
-  return found;
-}
-
 export interface Call {
   contractId: string;
   method: string;
@@ -192,38 +127,6 @@ function isPermanent(e: unknown): boolean {
 /** An RPC read, retried with backoff when the endpoint hiccups. */
 function ask<T>(what: string, run: () => Promise<T>): Promise<T> {
   return withRetry(what, run, { retryable: (e) => !isPermanent(e) });
-}
-
-/** The Soroban half of an assembled contract call: its footprint and resource fee. */
-function sorobanDataOf(tx: Transaction): xdr.SorobanTransactionData {
-  const envelope = tx.toEnvelope();
-  if (envelope.type !== 'envelopeTypeTx' || envelope.v1.tx.ext.type !== 'sorobanData') {
-    throw new Error('The transaction carries no Soroban data');
-  }
-  return envelope.v1.tx.ext.sorobanData;
-}
-
-/**
- * Raise the resource fee of an assembled transaction by the padding, and
- * nothing else.
- *
- * The arithmetic is easy to get wrong in a way that still works. A Soroban
- * transaction's `fee` is the inclusion fee PLUS the resource fee, and
- * `TransactionBuilder.build()` adds the resource fee from the Soroban data by
- * itself - so the `fee` handed to `cloneFrom` has to be the inclusion fee
- * alone. Passing the assembled transaction's total there counts the resource
- * fee twice: the transaction is accepted, and its fee ceiling is roughly
- * double what was intended.
- */
-export function padResourceFee(assembled: Transaction): Transaction {
-  const sorobanData = sorobanDataOf(assembled);
-  const { resourceFee } = sorobanData;
-  const padded = (resourceFee * RESOURCE_FEE_PADDING_PERCENT) / 100n;
-  const inclusionFee = BigInt(assembled.fee) - resourceFee;
-  return TransactionBuilder.cloneFrom(assembled, {
-    fee: inclusionFee.toString(),
-    sorobanData: new SorobanDataBuilder(sorobanData).setResourceFee(padded).build(),
-  }).build();
 }
 
 /** What `submit` and `confirm` need from an RPC server; the tests pass a fake. */
@@ -374,7 +277,7 @@ export async function invoke(rpcServer: rpc.Server, call: Call): Promise<Sent> {
     );
   }
 
-  const prepared = padResourceFee(rpc.assembleTransaction(built, sim).build());
+  const prepared = padAssembled(rpc.assembleTransaction(built, sim).build());
   prepared.sign(...call.signers);
   const hash = xdr.encodeBytes(prepared.hash(), 'hex');
 

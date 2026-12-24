@@ -15,6 +15,7 @@ export * from './events/filters.ts';
 export * from './events/read.ts';
 export * from './reads.ts';
 export * from './tx/build.ts';
+export * from './tx/codes.ts';
 export * from './tx/fee.ts';
 export * from './tx/outcome.ts';
 export * from './tx/result.ts';

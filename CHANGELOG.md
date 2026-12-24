@@ -22,8 +22,8 @@ The contracts did not change. The deployed wasm and its hashes are the same.
   `NEXT_PUBLIC_STELLAR_NETWORK` to select the network of a web build. Testnet is
   the default, and it is the only network with a deployment.
 - **New package `packages/soroban`.** It holds the calls, reads, transactions and
-  events of the five contracts. The web app uses it. The code came from the web
-  app, and its behavior did not change.
+  events of the five contracts. The web app and the scripts use it. The code came
+  from them, and their behavior did not change.
 - **New folder layout in the web app.** The components are grouped by function.
   A test makes sure that imports go in one direction.
 
