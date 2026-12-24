@@ -1,5 +1,5 @@
 import { Address, type rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
-import { formatXlm, plural } from './format';
+import { bytesToHex, formatXlm, plural } from './format';
 import { DEPLOYMENT, rpcServer } from './stellar';
 
 /**
@@ -279,10 +279,7 @@ const FEED_FIELDS = new Map<string, readonly ('xlm' | 'as-is')[]>([
  * `terms_set` - are printed as hex: `String` would decode them as characters.
  */
 function printed(value: unknown): string {
-  if (value instanceof Uint8Array) {
-    return Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-  return String(value);
+  return value instanceof Uint8Array ? bytesToHex(value) : String(value);
 }
 
 export function decodeRawActivity(event: rpc.Api.EventResponse): RawActivity {

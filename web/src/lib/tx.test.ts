@@ -59,7 +59,11 @@ function simulation(resourceFee: bigint): rpc.Api.SimulateTransactionSuccessResp
 }
 
 function resourceFeeOf(tx: Transaction): bigint {
-  return BigInt(tx.toEnvelope().v1().tx().ext().sorobanData().resourceFee().toString());
+  const envelope = tx.toEnvelope();
+  if (envelope.type !== 'envelopeTypeTx' || envelope.v1.tx.ext.type !== 'sorobanData') {
+    throw new Error('not a Soroban transaction');
+  }
+  return envelope.v1.tx.ext.sorobanData.resourceFee;
 }
 
 describe('padResourceFee', () => {
@@ -96,9 +100,9 @@ describe('assemblePadded', () => {
 
 function refused(result: xdr.TransactionResultResult): xdr.TransactionResult {
   return new xdr.TransactionResult({
-    feeCharged: xdr.Int64.fromString('100'),
+    feeCharged: xdr.Int64('100'),
     result,
-    ext: new xdr.TransactionResultExt(0),
+    ext: xdr.TransactionResultExt.v0(),
   });
 }
 
@@ -114,10 +118,10 @@ function diagnostic(topics: xdr.ScVal[], data: xdr.ScVal): xdr.DiagnosticEvent {
   return new xdr.DiagnosticEvent({
     inSuccessfulContractCall: false,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contractId: null,
-      type: xdr.ContractEventType.diagnostic(),
-      body: new xdr.ContractEventBody(0, new xdr.ContractEventV0({ topics, data })),
+      type: xdr.ContractEventType.diagnostic,
+      body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics, data })),
     }),
   });
 }
@@ -184,7 +188,7 @@ describe('failureMessage', () => {
   });
 
   it('ignores host errors that are not contract codes', () => {
-    const budget = xdr.ScVal.scvError(xdr.ScError.sceBudget(xdr.ScErrorCode.scecExceededLimit()));
+    const budget = xdr.ScVal.scvError(xdr.ScError.sceBudget(xdr.ScErrorCode.scecExceededLimit));
     const message = failureMessage({
       resultXdr: failedWith(xdr.InvokeHostFunctionResult.invokeHostFunctionResourceLimitExceeded()),
       diagnosticEventsXdr: [
@@ -397,13 +401,21 @@ describe('an unknown outcome, as the user reads it', () => {
 
 describe('submit', () => {
   const tx = buildCall();
-  const hash = tx.hash().toString('hex');
+  const hash = xdr.encodeBytes(tx.hash(), 'hex');
 
   function network(send: TxNetwork['sendTransaction'], answers: (TxLookup | Error)[]) {
     const script = scripted(answers);
     const server: TxNetwork = { sendTransaction: send, getTransaction: script.lookUp };
     return { server, asked: script.asked };
   }
+
+  it('asks for the hash in the form the network knows it by', async () => {
+    const { server, asked } = network(async () => ({ status: 'PENDING' }), [succeeded]);
+    await submit(tx, server, POLICY, noWait);
+    // A byte array printed with `toString('hex')` is "152,148,...", and RPC would
+    // never find the transaction it was just sent.
+    expect(asked[0]).toMatch(/^[0-9a-f]{64}$/);
+  });
 
   it('follows the hash when the submission fails in transit', async () => {
     const { server, asked } = network(async () => {

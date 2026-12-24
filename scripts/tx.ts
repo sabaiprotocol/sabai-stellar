@@ -26,7 +26,7 @@ import {
   scValToNative,
   type Transaction,
   TransactionBuilder,
-  type xdr,
+  xdr,
 } from '@stellar/stellar-sdk';
 import {
   type AdminSigner,
@@ -105,7 +105,7 @@ export class CallFailed extends Error {
 
 /** `txBadAuth`, `txFailed`, ... - the result code of a decoded transaction result. */
 export function resultCode(result: xdr.TransactionResult | undefined): string {
-  return result ? result.result().switch().name : 'unknown';
+  return result ? result.result.type : 'unknown';
 }
 
 /**
@@ -117,11 +117,10 @@ export function resultCode(result: xdr.TransactionResult | undefined): string {
  * those are three different stories about the same contract call.
  */
 export function operationCode(result: xdr.TransactionResult | undefined): string | undefined {
-  if (result?.result().switch().name !== 'txFailed') return undefined;
-  for (const operation of result.result().results()) {
-    if (operation.switch().name !== 'opInner') return operation.switch().name;
-    const inner = operation.tr().value();
-    const code = inner.switch().name;
+  if (result?.result.type !== 'txFailed') return undefined;
+  for (const operation of result.result.results) {
+    if (operation.type !== 'opInner') return operation.type;
+    const code = operation.tr.value.type;
     if (!code.endsWith('Success')) return code;
   }
   return undefined;
@@ -135,9 +134,9 @@ function hostName(xdrName: string): string {
 }
 
 function describeScError(error: xdr.ScError): string {
-  return error.switch().name === 'sceContract'
-    ? `Error(Contract, #${error.contractCode()})`
-    : `Error(${hostName(error.switch().name)}, ${hostName(error.code().name)})`;
+  return error.type === 'sceContract'
+    ? `Error(Contract, #${error.contractCode})`
+    : `Error(${hostName(error.type)}, ${hostName(error.code.name)})`;
 }
 
 /**
@@ -151,10 +150,10 @@ function describeScError(error: xdr.ScError): string {
 export function hostErrors(events: xdr.DiagnosticEvent[] | undefined): string[] {
   const found: string[] = [];
   for (const diagnostic of events ?? []) {
-    const body = diagnostic.event().body().v0();
-    for (const value of [...body.topics(), body.data()]) {
-      if (value.switch().name !== 'scvError') continue;
-      const text = describeScError(value.error());
+    const body = diagnostic.event.body.v0;
+    for (const value of [...body.topics, body.data]) {
+      if (value.type !== 'scvError') continue;
+      const text = describeScError(value.error);
       if (!found.includes(text)) found.push(text);
     }
   }
@@ -195,6 +194,15 @@ function ask<T>(what: string, run: () => Promise<T>): Promise<T> {
   return withRetry(what, run, { retryable: (e) => !isPermanent(e) });
 }
 
+/** The Soroban half of an assembled contract call: its footprint and resource fee. */
+function sorobanDataOf(tx: Transaction): xdr.SorobanTransactionData {
+  const envelope = tx.toEnvelope();
+  if (envelope.type !== 'envelopeTypeTx' || envelope.v1.tx.ext.type !== 'sorobanData') {
+    throw new Error('The transaction carries no Soroban data');
+  }
+  return envelope.v1.tx.ext.sorobanData;
+}
+
 /**
  * Raise the resource fee of an assembled transaction by the padding, and
  * nothing else.
@@ -208,8 +216,8 @@ function ask<T>(what: string, run: () => Promise<T>): Promise<T> {
  * double what was intended.
  */
 export function padResourceFee(assembled: Transaction): Transaction {
-  const sorobanData = assembled.toEnvelope().v1().tx().ext().sorobanData();
-  const resourceFee = sorobanData.resourceFee().toBigInt();
+  const sorobanData = sorobanDataOf(assembled);
+  const { resourceFee } = sorobanData;
   const padded = (resourceFee * RESOURCE_FEE_PADDING_PERCENT) / 100n;
   const inclusionFee = BigInt(assembled.fee) - resourceFee;
   return TransactionBuilder.cloneFrom(assembled, {
@@ -368,13 +376,13 @@ export async function invoke(rpcServer: rpc.Server, call: Call): Promise<Sent> {
 
   const prepared = padResourceFee(rpc.assembleTransaction(built, sim).build());
   prepared.sign(...call.signers);
-  const hash = prepared.hash().toString('hex');
+  const hash = xdr.encodeBytes(prepared.hash(), 'hex');
 
   // `txBadAuth` surfaces in `submit`, not in `confirm`: the network refuses an
   // under-signed transaction outright rather than including a failed one.
   await submit(rpcServer, prepared, call.method);
   const confirmed = await confirm(rpcServer, hash, call.method);
-  return { hash, feeCharged: confirmed.resultXdr.feeCharged().toBigInt() };
+  return { hash, feeCharged: confirmed.resultXdr.feeCharged };
 }
 
 /**
@@ -425,11 +433,14 @@ export async function onChainWasmHash(
   );
   const entry = entries[0];
   if (!entry) return null;
-  const executable = entry.val.contractData().val().instance().executable();
-  if (executable.switch().name !== 'contractExecutableWasm') {
+  const instance = entry.val.type === 'contractData' ? entry.val.contractData.val : null;
+  if (
+    instance?.type !== 'scvContractInstance' ||
+    instance.instance.executable.type !== 'contractExecutableWasm'
+  ) {
     throw new Error(`${contractId} is not a wasm contract`);
   }
-  return executable.wasmHash().toString('hex');
+  return xdr.encodeBytes(instance.instance.executable.wasmHash.toBytes(), 'hex');
 }
 
 /**

@@ -3,8 +3,10 @@ import * as exchange from '@sabai/bindings-exchange';
 import * as registry from '@sabai/bindings-registry';
 import * as rewards from '@sabai/bindings-rewards';
 import * as shareToken from '@sabai/bindings-share-token';
+import { nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import {
+  bytesToHex,
   CONTRACT_ERRORS,
   clampAmount,
   DECLINED_MESSAGE,
@@ -309,5 +311,12 @@ describe('txErrorMessage', () => {
     const message = txErrorMessage(long);
     expect(message).toHaveLength(221);
     expect(message.endsWith('…')).toBe(true);
+  });
+});
+
+describe('bytesToHex', () => {
+  it('prints a hash read from a contract as hex, leading zeros included', () => {
+    const read = scValToNative(nativeToScVal(new Uint8Array(32).fill(0x0a)));
+    expect(bytesToHex(read)).toBe('0a'.repeat(32));
   });
 });

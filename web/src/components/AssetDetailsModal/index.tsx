@@ -12,7 +12,7 @@ import { LoadError } from '@/components/UI/Notice';
 import { DEMO_ASSET, TOTAL_SHARES } from '@/config/asset';
 import { type DemoDocument, DOCUMENTS } from '@/config/documents';
 import { readFailure, useSaleState, useTerms } from '@/hooks/useChainData';
-import { externalHref, formatAmount, formatXlm } from '@/lib/format';
+import { bytesToHex, externalHref, formatAmount, formatXlm } from '@/lib/format';
 import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
 import styles from './AssetDetailsModal.module.scss';
 
@@ -347,7 +347,7 @@ export function AssetDetailsModal({ onClose }: Props) {
                         <dt>sha256</dt>
                         <dd>
                           <code className={styles.hash}>
-                            {terms ? terms.doc_hash.toString('hex') : '…'}
+                            {terms ? bytesToHex(terms.doc_hash) : '…'}
                           </code>
                         </dd>
                       </div>

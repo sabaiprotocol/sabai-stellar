@@ -65,6 +65,15 @@ export function padResourceFee(resourceFee: bigint): bigint {
   return (resourceFee * RESOURCE_FEE_PAD.numerator) / RESOURCE_FEE_PAD.denominator;
 }
 
+/** The Soroban half of an assembled contract call: its footprint and resource fee. */
+function sorobanDataOf(tx: Transaction): xdr.SorobanTransactionData {
+  const envelope = tx.toEnvelope();
+  if (envelope.type !== 'envelopeTypeTx' || envelope.v1.tx.ext.type !== 'sorobanData') {
+    throw new Error('The transaction carries no Soroban data');
+  }
+  return envelope.v1.tx.ext.sorobanData;
+}
+
 /**
  * Apply a successful simulation to `built` and pad its resource fee.
  *
@@ -79,8 +88,8 @@ export function assemblePadded(
   sim: rpc.Api.SimulateTransactionSuccessResponse,
 ): Transaction {
   const assembled = rpc.assembleTransaction(built, sim).build();
-  const sorobanData = assembled.toEnvelope().v1().tx().ext().sorobanData();
-  const resourceFee = BigInt(sorobanData.resourceFee().toString());
+  const sorobanData = sorobanDataOf(assembled);
+  const { resourceFee } = sorobanData;
   const inclusionFee = BigInt(assembled.fee) - resourceFee;
   return TransactionBuilder.cloneFrom(assembled, {
     fee: inclusionFee.toString(),
@@ -112,7 +121,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
  * underpriced fee call for different things from the user.
  */
 export function refusalMessage(errorResult: xdr.TransactionResult | undefined): string {
-  const code = errorResult?.result().switch().name;
+  const code = errorResult?.result.type;
   if (!code) return 'The network did not accept this transaction and gave no reason.';
   return REFUSED[code] ?? `The network did not accept this transaction (${code}).`;
 }
@@ -130,14 +139,12 @@ export const HOST_FAILURE: Readonly<Record<string, string>> = {
 };
 
 function contractCodeIn(value: xdr.ScVal): number | null {
-  switch (value.switch()) {
-    case xdr.ScValType.scvError(): {
-      const error = value.error();
-      return error.switch() === xdr.ScErrorType.sceContract() ? error.contractCode() : null;
-    }
-    case xdr.ScValType.scvVec(): {
+  switch (value.type) {
+    case 'scvError':
+      return value.error.type === 'sceContract' ? value.error.contractCode : null;
+    case 'scvVec': {
       let found: number | null = null;
-      for (const item of value.vec() ?? []) found = contractCodeIn(item) ?? found;
+      for (const item of value.vec ?? []) found = contractCodeIn(item) ?? found;
       return found;
     }
     default:
@@ -151,23 +158,19 @@ function contractCodeOf(events: xdr.DiagnosticEvent[]): number | null {
   // that gives up because of it - or that catches it and fails differently.
   let found: number | null = null;
   for (const event of events) {
-    const body = event.event().body().v0();
-    for (const value of [...body.topics(), body.data()]) found = contractCodeIn(value) ?? found;
+    const body = event.event.body.v0;
+    for (const value of [...body.topics, body.data]) found = contractCodeIn(value) ?? found;
   }
   return found;
 }
 
 function hostFailureOf(result: xdr.TransactionResult): string | null {
-  const outcome = result.result();
-  if (outcome.switch() !== xdr.TransactionResultCode.txFailed()) return outcome.switch().name;
-  const operation = outcome.results()[0];
-  if (!operation || operation.switch() !== xdr.OperationResultCode.opInner()) {
-    return operation?.switch().name ?? null;
-  }
-  const tr = operation.tr();
-  return tr.switch() === xdr.OperationType.invokeHostFunction()
-    ? tr.invokeHostFunctionResult().switch().name
-    : null;
+  const outcome = result.result;
+  if (outcome.type !== 'txFailed') return outcome.type;
+  const operation = outcome.results[0];
+  if (operation?.type !== 'opInner') return operation?.type ?? null;
+  const { tr } = operation;
+  return tr.type === 'invokeHostFunction' ? tr.invokeHostFunctionResult.type : null;
 }
 
 /**
@@ -314,7 +317,7 @@ export async function submit(
   policy: PollPolicy = POLL_POLICY,
   sleep: (ms: number) => Promise<void> = pause,
 ): Promise<string> {
-  const hash = tx.hash().toString('hex');
+  const hash = xdr.encodeBytes(tx.hash(), 'hex');
   let refused: string | null = null;
   try {
     refused = refusalOf(await server.sendTransaction(tx));
