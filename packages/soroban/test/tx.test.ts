@@ -30,6 +30,7 @@ import {
   submit,
   type TxLookup,
   type TxNetwork,
+  type TxSubmitter,
   validUntilOf,
 } from '../src/index.ts';
 
@@ -372,6 +373,32 @@ describe('submit', () => {
   it('reads the deadline off the transaction itself', () => {
     expect(validUntilOf(tx)).toBe(Number(tx.timeBounds?.maxTime));
     expect(validUntilOf(tx)).toBeGreaterThan(Date.now() / 1000);
+  });
+});
+
+describe('another way to send', () => {
+  it('is followed by its hash on RPC, whatever it says about the outcome', async () => {
+    const sent: string[] = [];
+    const looked: string[] = [];
+    const server: TxNetwork = {
+      sendTransaction: async () => {
+        throw new Error('must not be called');
+      },
+      getTransaction: async (hash) => {
+        looked.push(hash);
+        return failedOnChain(309);
+      },
+    };
+    const relayer: TxSubmitter = {
+      submit: async (tx) => {
+        sent.push(tx.toXDR());
+        return { hash: HASH, validUntil: DEADLINE };
+      },
+    };
+    const tx = buildCall();
+    await expect(submit(tx, server, POLICY, noWait, relayer)).rejects.toThrow(/#309/);
+    expect(sent).toEqual([tx.toXDR()]);
+    expect(looked).toEqual([HASH]);
   });
 });
 
