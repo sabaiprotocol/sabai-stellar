@@ -1,3 +1,4 @@
+import { VarialModule } from '@creit.tech/stellar-wallets-kit/modules/varial';
 import { Networks } from '@stellar/stellar-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type KitModule, kitWallet } from './adapters/kit';
@@ -174,6 +175,20 @@ describe('which wallets are offered', () => {
   });
 
   it('keeps the id that saved sessions were stored under', () => {
+    // The id restores saved sessions, so it keeps the old name of the wallet.
     expect(WALLET.id).toBe('freighter');
+    expect(WALLET.name).toBe('Varial (Freighter)');
+    expect(WALLET.url).toBe('https://varialwallet.com/');
+  });
+
+  it('gives both names of the wallet once in a text of the kit', async () => {
+    const module = new VarialModule();
+    vi.spyOn(module, 'isAvailable').mockResolvedValue(false);
+    const { id, name, url, capabilities } = WALLET;
+    const wallet = kitWallet(module, { id, name, url, ...capabilities });
+    await expect(wallet.restore()).resolves.toEqual({
+      ok: false,
+      message: 'Varial (Freighter) is not connected',
+    });
   });
 });

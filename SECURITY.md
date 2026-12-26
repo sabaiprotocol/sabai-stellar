@@ -63,8 +63,8 @@ In scope:
 
 Out of scope:
 
-- Stellar, Soroban, the Stellar SDK and CLI, Freighter and other third-party
-  software. Report problems in them to their maintainers.
+- Stellar, Soroban, the Stellar SDK and CLI, Varial (Freighter) and other
+  third-party software. Report problems in them to their maintainers.
 - denial of service against public testnet infrastructure, or anything that
   depends on it. Testnet is reset periodically, and friendbot is rate-limited by
   design.

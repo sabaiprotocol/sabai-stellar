@@ -25,7 +25,7 @@ export type Signer =
   /** The hot key the switches answer to. */
   | 'operator'
   /** Anyone with an account of their own - not the multisig, whose master
-   *  key carries no weight, so Freighter cannot source a payment from it. */
+   *  key carries no weight, so the wallet cannot source a payment from it. */
   | 'any-account';
 
 export interface AdminButton {

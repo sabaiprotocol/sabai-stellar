@@ -6,7 +6,7 @@ is only about how to serve `web/`, the front end that communicates with the
 contracts.
 
 The app has no backend. It reads contract state from public Soroban RPC and the
-XLM balance of the wallet from Horizon. Every signature is made inside Freighter.
+XLM balance of the wallet from Horizon. Every signature is made inside the wallet.
 Thus there is no server-side secret that can leak. Only the build itself needs
 protection.
 

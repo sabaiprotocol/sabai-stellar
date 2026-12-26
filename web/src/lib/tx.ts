@@ -5,10 +5,10 @@ import {
   prepareCall,
   submit,
 } from '@sabai/soroban';
-import { TransactionBuilder } from '@stellar/stellar-sdk';
+import { type Transaction, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
 import { NETWORK_PASSPHRASE } from '@/config/network';
 import { rpcServer } from './chain';
-import type { WalletAdapter } from './wallet/port';
+import { SigningError, type WalletAdapter } from './wallet/port';
 
 /**
  * A contract call has three waits, and they are not the same wait.
@@ -52,10 +52,40 @@ export function confirmTransaction(hash: string, validUntil: number): Promise<st
   return awaitOutcome(hash, validUntil, (h) => server.getTransaction(h), POLL_POLICY);
 }
 
+const hashOf = (tx: { hash(): Uint8Array }) => xdr.encodeBytes(tx.hash(), 'hex');
+
+/**
+ * What the wallet gave back, if it is the transaction it was asked to sign.
+ *
+ * The hash covers everything but the signatures: the account, the call and its
+ * arguments, the fee and the time window. A wallet that returns anything else
+ * has its answer dropped here, before it is sent.
+ */
+function signedCopyOf(prepared: Transaction, signed: string, wallet: string): Transaction {
+  let returned: ReturnType<typeof TransactionBuilder.fromXDR>;
+  try {
+    returned = TransactionBuilder.fromXDR(signed, NETWORK_PASSPHRASE);
+  } catch {
+    throw new SigningError(
+      wallet,
+      'it returned an unreadable transaction. This app sent nothing.',
+      false,
+    );
+  }
+  if ('innerTransaction' in returned || hashOf(returned) !== hashOf(prepared)) {
+    throw new SigningError(
+      wallet,
+      'it returned a different transaction. This app sent nothing.',
+      false,
+    );
+  }
+  return returned;
+}
+
 /**
  * Single write path for every contract call the dApp signs:
- * prepare (build, simulate, pad the fee) -> sign -> send -> poll. Everything but
- * the signature is `@sabai/soroban`.
+ * prepare (build, simulate, pad the fee) -> sign -> compare -> send -> poll.
+ * Everything but the signature and its check is `@sabai/soroban`.
  */
 export async function invokeContract(call: ContractCall, opts: InvokeOptions): Promise<string> {
   opts.onPhase?.('preparing');
@@ -71,7 +101,8 @@ export async function invokeContract(call: ContractCall, opts: InvokeOptions): P
     networkPassphrase: NETWORK_PASSPHRASE,
     address: opts.publicKey,
   });
+  const tx = signedCopyOf(prepared, signed, opts.wallet.name);
 
   opts.onPhase?.('settling');
-  return submit(TransactionBuilder.fromXDR(signed, NETWORK_PASSPHRASE), server, POLL_POLICY);
+  return submit(tx, server, POLL_POLICY);
 }

@@ -19,8 +19,8 @@ export const DEMO_ASSET = {
   location: 'Phuket, Thailand (fictional demo asset)',
   description:
     `A demo tokenized villa: ${totalSharesText} indivisible shares, each recorded on the ` +
-    'Stellar testnet via Soroban smart contracts. Connect a Freighter wallet, ' +
-    'buy a fractional share with testnet XLM and verify the transaction ' +
+    'Stellar testnet via Soroban smart contracts. Connect a Varial (Freighter) ' +
+    'wallet, buy a fractional share with testnet XLM and verify the transaction ' +
     'on-chain — the full RWA purchase flow in miniature.',
   /** Photos live in /public/assets/images/rwa - the gallery controls
    *  appear automatically when there is more than one. */

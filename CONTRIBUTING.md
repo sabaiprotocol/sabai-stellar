@@ -10,7 +10,7 @@ problem. See [SECURITY.md](SECURITY.md) and report the problem privately.
 | Node | 24 (24.18 or later) | `engines` in `package.json` |
 | Rust | 1.100.1, `wasm32v1-none` target | pinned by `contracts/rust-toolchain.toml`; `cd contracts && rustup toolchain install` installs it |
 | Stellar CLI | 30.0.1 | `cargo install --locked stellar-cli@30.0.1`, or the release binary |
-| Freighter | current | only to use the dApp on testnet |
+| Varial (Freighter) | current | only to use the dApp on testnet |
 
 The versions are exact on purpose. The wasm output of a contract depends on the
 compiler and the CLI. `npm run verify-wasm` compares hashes to prove that the

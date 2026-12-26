@@ -72,9 +72,9 @@ cd sabai-stellar && npm install && npm run dev -w web    # localhost:3030
 ```
 
 The app already points at the live testnet contracts below. Install
-[Freighter](https://freighter.app) and switch it to testnet. Then, in the UI,
-fund your account from friendbot, pass the demo KYC and buy a share. Every screen
-reads contract state from Soroban RPC at request time. Thus you can check
+[Varial](https://varialwallet.com) (before October 2026: Freighter) and switch it
+to testnet. Then, in the UI, fund your account from friendbot, pass the demo KYC
+and buy a share. Every screen reads contract state from Soroban RPC at request time. Thus you can check
 anything that it shows on
 [stellar.expert](https://stellar.expert/explorer/testnet) in one click.
 
@@ -361,7 +361,7 @@ document is not the same as an integration:
 
 | | Status |
 | --- | --- |
-| **SEP-41** token interface | **Implemented.** `share-token` exposes it. Freighter and stellar.expert read `SLR1` through it with no knowledge of this repository |
+| **SEP-41** token interface | **Implemented.** `share-token` exposes it. Varial (Freighter) and stellar.expert read `SLR1` through it with no knowledge of this repository |
 | **SEP-12** KYC, **SEP-10** web auth | **Designed, not integrated.** The flow and the message sequence are in [docs/KYC.md](docs/KYC.md). A licensed provider is missing. That needs a signed contract, not new code. The registry already reserves a `kyc_provider` key that only that party can use. To connect a provider, send one `set_kyc_provider` transaction and use a build without the `demo` feature. Such a build removes the self-serve `register` |
 | **SEP-24 / SEP-6** fiat ramps | **Roadmap.** Investors arrive with XLM today |
 
@@ -489,7 +489,7 @@ which text was in force on the day they bought.
 | Node | 24.18+ |
 | Rust | 1.100.1 with the `wasm32v1-none` target, pinned in `contracts/rust-toolchain.toml` |
 | Stellar CLI | 30.0.1 exactly, to reproduce the published wasm hashes. CI pins this version. A newer 30.x also builds against soroban-sdk 30, but is not guaranteed to produce the same bytes |
-| Wallet | [Freighter](https://freighter.app) on testnet |
+| Wallet | [Varial](https://varialwallet.com) (before October 2026: Freighter) on testnet |
 
 To deploy your own set of contracts is optional, and it needs nothing but
 friendbot. `setup-multisig` generates every key that is blank in `.env` and funds
@@ -571,7 +571,7 @@ contracts/             Soroban contracts (Rust), 191 test functions
   asset-exchange/        escrowed order book with a price band and commission
   rewards-distributor/   income per share, per-holder claims, kept in step by the token
 scripts/               deploy, bindings, smoke test, wasm verification (TypeScript)
-web/                   Next.js dApp: Freighter, Soroban RPC, no backend
+web/                   Next.js dApp: Varial (Freighter), Soroban RPC, no backend
 packages/bindings/     generated typed clients, committed so the app builds without Rust
 packages/chain/        network profile, deployment record, payment asset and amounts, shared by web and scripts
 packages/soroban/      calls, reads, transactions and events of the five contracts, shared by web and scripts
