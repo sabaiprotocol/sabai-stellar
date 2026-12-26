@@ -1,14 +1,16 @@
 # Changelog
 
 What changed in each version, in the order a holder or a reviewer would care
-about it. 0.2.0 and 0.2.1 are tagged (`v0.2.0`, `v0.2.1`); 0.1.0 has no tag. The wasm
-hashes of the version deployed now are in
+about it. 0.2.0 and later versions are tagged (`v0.2.0`, for
+example); 0.1.0 has no tag. The wasm hashes of the version deployed now are in
 [`deployments/testnet.json`](deployments/testnet.json), and earlier ones in that
 file's history.
 
-## Unreleased
+## 0.2.2
 
-The contracts did not change. The deployed wasm and its hashes are the same.
+This version changes the web app, the scripts and the documentation. The
+contracts did not change: the crates stay at 0.2.1, and the deployed wasm and its
+hashes are the same.
 
 ### Changed
 
@@ -27,10 +29,13 @@ The contracts did not change. The deployed wasm and its hashes are the same.
   wallet" and not "Freighter", and a price of 1,000 or more has a thousands
   separator.
 - **The web app connects through Stellar Wallets Kit 2.8.0.** The app knows one
-  wallet interface, and each wallet is an adapter behind it. Freighter is still
-  the only wallet on offer. The kit lists 12 more wallet SDKs, and this app
+  wallet interface, and each wallet is an adapter behind it. The app still
+  offers one wallet only. The kit lists 12 more wallet SDKs, and this app
   does not install them. [`packages/not-installed`](packages/not-installed)
   gives the reason.
+- **The wallet name is now Varial (Freighter).** The Stellar Development
+  Foundation changed the name in October 2026. The extension is the same. The
+  install link opens [varialwallet.com](https://varialwallet.com).
 - **New folder layout in the web app.** The components are grouped by function.
   A test makes sure that imports go in one direction.
 
@@ -42,6 +47,9 @@ The contracts did not change. The deployed wasm and its hashes are the same.
 
 ### Security
 
+- **The web app checks the transaction that the wallet returns.** If its hash is
+  different from the hash of the transaction that the app prepared, the app does
+  not send it. Before, the app sent any transaction that the wallet returned.
 - **`css-what` 8.1.0 and `semver` 7.8.6** close four npm advisories. They are set
   through `overrides`, because their parent packages still ask for vulnerable
   versions.

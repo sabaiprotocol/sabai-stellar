@@ -113,7 +113,8 @@ check these rules.
 **Wallet.** The app knows a wallet only through the interface in
 `web/src/lib/wallet/port.ts`. The adapter in `adapters/kit.ts` uses a module of
 Stellar Wallets Kit. The list of wallets is in `registry.ts`. It contains
-Varial only. Before October 2026, the name of this wallet was Freighter.
+Varial only. Before October 2026, the name of this wallet was Freighter. Before the app sends a transaction, it
+compares the hash with the transaction that it gave to the wallet.
 
 **Submission.** A `TxSubmitter` sends the signed transaction and gives back its
 hash. The app always reads the outcome from RPC, not from the submitter.
