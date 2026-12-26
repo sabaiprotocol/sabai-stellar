@@ -17,7 +17,7 @@ import { CONNECT_ORIGINS } from './network';
  * refresh and talks to its server over a websocket.
  *
  * The browser contacts nothing but this origin and CONNECT_ORIGINS - Soroban
- * RPC, Horizon and friendbot. Freighter is reached through window messages,
+ * RPC, Horizon and friendbot. The wallet is reached through window messages,
  * which no directive governs.
  */
 export function contentSecurityPolicy(dev: boolean): string {

@@ -73,8 +73,8 @@ cd sabai-stellar && npm install && npm run dev -w web    # localhost:3030
 
 The app already points at the live testnet contracts below. Install
 [Varial](https://varialwallet.com) (before October 2026: Freighter) and switch it
-to testnet. Then, in the UI, fund your account from friendbot, pass the demo KYC and buy a share. Every screen
-reads contract state from Soroban RPC at request time. Thus you can check
+to testnet. Then, in the UI, fund your account from friendbot, pass the demo KYC
+and buy a share. Every screen reads contract state from Soroban RPC at request time. Thus you can check
 anything that it shows on
 [stellar.expert](https://stellar.expert/explorer/testnet) in one click.
 
