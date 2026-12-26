@@ -1,5 +1,7 @@
 import {
   Account,
+  Address,
+  Contract,
   type FeeBumpTransaction,
   Keypair,
   Networks,
@@ -11,8 +13,17 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { rpcServer, saleCall } from './chain';
+import {
+  type ContractCall,
+  exchangeCall,
+  registryCall,
+  rewardsCall,
+  rpcServer,
+  saleCall,
+} from './chain';
+import { txErrorMessage } from './format';
 import { invokeContract, type TxPhase } from './tx';
+import { kitWallet } from './wallet/adapters/kit';
 import { SigningError, type WalletAdapter } from './wallet/port';
 
 const signer = Keypair.random();
@@ -20,7 +31,7 @@ const ADDRESS = signer.publicKey();
 const RESOURCE_FEE = 100_000n;
 
 /** The RPC server of this build with every call answered here. Nothing leaves the process. */
-function fakeRpc() {
+function fakeRpc(auth: xdr.SorobanAuthorizationEntry[] = []) {
   const server = rpcServer();
   const sent: Transaction[] = [];
   const looked: string[] = [];
@@ -32,7 +43,7 @@ function fakeRpc() {
     events: [],
     minResourceFee: RESOURCE_FEE.toString(),
     transactionData: new SorobanDataBuilder().setResourceFee(RESOURCE_FEE),
-    result: { auth: [], retval: xdr.ScVal.scvVoid() },
+    result: { auth, retval: xdr.ScVal.scvVoid() },
   });
   vi.spyOn(server, 'sendTransaction').mockImplementation(async (tx) => {
     sent.push(tx as Transaction);
@@ -154,6 +165,48 @@ describe('invokeContract', () => {
         }),
       /different transaction/,
     ],
+    [
+      'another time window',
+      (envelope) =>
+        altered(envelope, (tx) =>
+          TransactionBuilder.cloneFrom(tx, { timebounds: { minTime: 0, maxTime: 0 } }).build(),
+        ),
+      /different transaction/,
+    ],
+    [
+      'another amount in the same call',
+      (envelope) =>
+        altered(envelope, (tx) => {
+          const { contractId, method, args } = saleCall('buy', {
+            buyer: ADDRESS,
+            amount: 3n,
+            max_cost: 2_000_000_000n,
+          });
+          return TransactionBuilder.cloneFrom(tx)
+            .clearOperations()
+            .addOperation(new Contract(contractId).call(method, ...args))
+            .build();
+        }),
+      /different transaction/,
+    ],
+    [
+      'the same call from another account',
+      (envelope) => {
+        const other = Keypair.random();
+        const tx = TransactionBuilder.fromXDR(envelope, Networks.TESTNET) as Transaction;
+        const { contractId, method, args } = buy();
+        const swapped = new TransactionBuilder(new Account(other.publicKey(), '41'), {
+          fee: tx.fee,
+          networkPassphrase: Networks.TESTNET,
+          timebounds: tx.timeBounds,
+        })
+          .addOperation(new Contract(contractId).call(method, ...args))
+          .build();
+        swapped.sign(other);
+        return swapped.toXDR();
+      },
+      /different transaction/,
+    ],
     ['something unreadable', () => 'not xdr', /unreadable transaction/],
   ])('sends nothing when the wallet returns %s', async (_, answer, message) => {
     const { sent, looked } = fakeRpc();
@@ -171,5 +224,85 @@ describe('invokeContract', () => {
     expect(phases).toEqual(['preparing', 'signing']);
     expect(sent).toEqual([]);
     expect(looked).toEqual([]);
+  });
+
+  /** What a contract call authorizes from the account that is the source of the transaction. */
+  const authFor = ({ contractId, method, args }: ContractCall) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: new Address(contractId).toScAddress(),
+            functionName: method,
+            args,
+          }),
+        ),
+        subInvocations: [],
+      }),
+    });
+
+  const amount = 10_000_000n;
+  it.each<[string, ContractCall]>([
+    ['the demo KYC', registryCall('register', { user: ADDRESS })],
+    ['a purchase', buy()],
+    ['a sale back', saleCall('sell', { seller: ADDRESS, amount: 1n, min_payout: amount })],
+    ['a new order', exchangeCall('add_order', { seller: ADDRESS, amount: 1n, rate: amount })],
+    ['a filled order', exchangeCall('swap_order', { buyer: ADDRESS, order_id: 7n, amount: 1n })],
+    ['a closed order', exchangeCall('close_order', { seller: ADDRESS, order_id: 7n })],
+    ['held shares', exchangeCall('withdraw_held', { seller: ADDRESS })],
+    ['a claim', rewardsCall('claim', { user: ADDRESS })],
+    ['a settlement', rewardsCall('settle', { user: ADDRESS })],
+    ['a rent round', rewardsCall('deposit', { from: ADDRESS, amount })],
+    ['the buyback pool', saleCall('fund_buyback', { from: ADDRESS, amount })],
+    ['a halt', registryCall('pause', { caller: ADDRESS })],
+    ['a closed sale', saleCall('set_available', { caller: ADDRESS, available: false })],
+    ['a closed market', exchangeCall('set_available', { caller: ADDRESS, available: false })],
+    [
+      'an order the operator closes',
+      exchangeCall('close_order_by', { caller: ADDRESS, order_id: 7n }),
+    ],
+  ])('sends %s when the wallet signed exactly that', async (_, call) => {
+    const { sent } = fakeRpc([authFor(call)]);
+    let given = '';
+    const wallet = kitWallet(
+      {
+        productName: 'Kit name',
+        isAvailable: async () => true,
+        getAddress: async () => ({ address: ADDRESS }),
+        getNetwork: async () => ({ network: 'TESTNET', networkPassphrase: Networks.TESTNET }),
+        signTransaction: async (envelope) => {
+          given = envelope;
+          return { signedTxXdr: altered(envelope, (tx) => tx) };
+        },
+      },
+      {
+        id: 'fake',
+        name: 'Fake',
+        url: 'https://wallet.example',
+        accountKind: 'classic',
+        networks: 'any',
+      },
+    );
+    const hash = await invokeContract(call, { publicKey: ADDRESS, wallet });
+    const prepared = TransactionBuilder.fromXDR(given, Networks.TESTNET) as Transaction;
+    expect(hash).toBe(xdr.encodeBytes(prepared.hash(), 'hex'));
+    expect(sent).toHaveLength(1);
+    const [operation] = (sent[0] as Transaction).operations;
+    expect(operation).toMatchObject({ type: 'invokeHostFunction', auth: [expect.anything()] });
+    expect(sent[0]?.signatures).toHaveLength(1);
+  });
+
+  it('tells the user that a changed transaction was not sent', async () => {
+    fakeRpc();
+    const error = await invokeContract(buy(), {
+      publicKey: ADDRESS,
+      wallet: walletThat(async (envelope) =>
+        altered(envelope, (tx) => TransactionBuilder.cloneFrom(tx, { fee: '999999' }).build()),
+      ),
+    }).catch((e: unknown) => e);
+    expect(txErrorMessage(error)).toBe(
+      'Fake did not sign this transaction: it returned a different transaction. This app sent nothing.',
+    );
   });
 });
