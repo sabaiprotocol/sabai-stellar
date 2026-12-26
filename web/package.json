@@ -13,13 +13,15 @@
     "generate:sprite": "node scripts/generate-sprite.mjs"
   },
   "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "2.8.0",
     "@sabai/bindings-asset-sale": "*",
     "@sabai/bindings-exchange": "*",
     "@sabai/bindings-registry": "*",
     "@sabai/bindings-rewards": "*",
     "@sabai/bindings-share-token": "*",
-    "@stellar/freighter-api": "^6.0.1",
-    "@stellar/stellar-sdk": "^16.4.1",
+    "@sabai/chain": "*",
+    "@sabai/soroban": "*",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@tanstack/react-query": "^5.108.4",
     "next": "^16.3.0",
     "react": "^19.2.8",

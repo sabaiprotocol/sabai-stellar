@@ -1,5 +1,5 @@
-import { Dapp } from '@/components/Dapp';
+import { MarketView } from '@/components/market/MarketView';
 
 export default function MarketPage() {
-  return <Dapp />;
+  return <MarketView />;
 }

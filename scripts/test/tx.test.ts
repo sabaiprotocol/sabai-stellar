@@ -22,11 +22,8 @@ import {
 import {
   CallFailed,
   confirm,
-  hostErrors,
   mustFailAtSignatureCheck,
-  operationCode,
-  padResourceFee,
-  resultCode,
+  onChainWasmHash,
   type Submitter,
   submit,
 } from '../tx.ts';
@@ -57,14 +54,11 @@ function assembled(resourceFee: bigint, inclusionFee = BASE_FEE): Transaction {
   return rpc.assembleTransaction(built, simulation).build();
 }
 
-const resourceFeeOf = (tx: Transaction): bigint =>
-  tx.toEnvelope().v1().tx().ext().sorobanData().resourceFee().toBigInt();
-
 function transactionResult(result: xdr.TransactionResultResult): xdr.TransactionResult {
   const built = new xdr.TransactionResult({
-    feeCharged: new xdr.Int64(100),
+    feeCharged: xdr.Int64(100),
     result,
-    ext: new xdr.TransactionResultExt(0),
+    ext: xdr.TransactionResultExt.v0(),
   });
   return xdr.TransactionResult.fromXDR(built.toXDR('base64'), 'base64');
 }
@@ -81,99 +75,16 @@ function diagnostic(topics: xdr.ScVal[], data: xdr.ScVal): xdr.DiagnosticEvent {
   const event = new xdr.DiagnosticEvent({
     inSuccessfulContractCall: false,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contractId: null,
-      type: xdr.ContractEventType.diagnostic(),
-      body: new xdr.ContractEventBody(0, new xdr.ContractEventV0({ topics, data })),
+      type: xdr.ContractEventType.diagnostic,
+      body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics, data })),
     }),
   });
   return xdr.DiagnosticEvent.fromXDR(event.toXDR('base64'), 'base64');
 }
 
-const authError = xdr.ScVal.scvError(xdr.ScError.sceAuth(xdr.ScErrorCode.scecInvalidAction()));
-const contractError = (code: number) => xdr.ScVal.scvError(xdr.ScError.sceContract(code));
-
-describe('padResourceFee', () => {
-  it('starts from what the SDK assembles: inclusion fee plus resource fee', () => {
-    const tx = assembled(1000n);
-    assert.equal(tx.fee, '1100');
-    assert.equal(resourceFeeOf(tx), 1000n);
-  });
-
-  it('raises the resource fee by 30% and the total by exactly that much', () => {
-    const padded = padResourceFee(assembled(1000n));
-    assert.equal(resourceFeeOf(padded), 1300n);
-    // 100 inclusion + 1300 resource. Passing the assembled total to
-    // `cloneFrom` as the base fee - the bug this replaces - gives 2700 here.
-    assert.equal(padded.fee, '1400');
-  });
-
-  it('keeps the inclusion fee the transaction was built with', () => {
-    const padded = padResourceFee(assembled(250_000n, '5000'));
-    assert.equal(resourceFeeOf(padded), 325_000n);
-    assert.equal(padded.fee, (5000n + 325_000n).toString());
-  });
-
-  it('rounds the padding down, in stroops', () => {
-    const padded = padResourceFee(assembled(1_234_567n));
-    assert.equal(resourceFeeOf(padded), 1_604_937n);
-    assert.equal(padded.fee, (100n + 1_604_937n).toString());
-  });
-
-  it('changes nothing else about the transaction', () => {
-    const before = assembled(1000n);
-    const after = padResourceFee(before);
-    assert.equal(after.source, before.source);
-    assert.equal(after.sequence, before.sequence);
-    assert.deepEqual(after.timeBounds, before.timeBounds);
-    assert.equal(after.operations.length, 1);
-    assert.equal(
-      after.toEnvelope().v1().tx().operations()[0].toXDR('base64'),
-      before.toEnvelope().v1().tx().operations()[0].toXDR('base64'),
-    );
-  });
-});
-
-describe('decoding a result', () => {
-  it('names the transaction result code', () => {
-    assert.equal(
-      resultCode(transactionResult(xdr.TransactionResultResult.txBadAuth())),
-      'txBadAuth',
-    );
-    assert.equal(resultCode(transactionResult(xdr.TransactionResultResult.txBadSeq())), 'txBadSeq');
-    assert.equal(resultCode(undefined), 'unknown');
-  });
-
-  it('names why the operation failed, one level below txFailed', () => {
-    const trapped = failedWith(xdr.InvokeHostFunctionResult.invokeHostFunctionTrapped());
-    assert.equal(resultCode(trapped), 'txFailed');
-    assert.equal(operationCode(trapped), 'invokeHostFunctionTrapped');
-    assert.equal(
-      operationCode(
-        failedWith(xdr.InvokeHostFunctionResult.invokeHostFunctionResourceLimitExceeded()),
-      ),
-      'invokeHostFunctionResourceLimitExceeded',
-    );
-  });
-
-  it('has no operation code for a transaction that never ran', () => {
-    assert.equal(
-      operationCode(transactionResult(xdr.TransactionResultResult.txBadAuth())),
-      undefined,
-    );
-    assert.equal(operationCode(undefined), undefined);
-  });
-
-  it('reads host errors out of the diagnostic events, in the host notation', () => {
-    const events = [
-      diagnostic([xdr.ScVal.scvSymbol('error'), authError], xdr.ScVal.scvVoid()),
-      diagnostic([xdr.ScVal.scvSymbol('error'), contractError(306)], contractError(306)),
-      diagnostic([xdr.ScVal.scvSymbol('fn_call')], xdr.ScVal.scvVoid()),
-    ];
-    assert.deepEqual(hostErrors(events), ['Error(Auth, InvalidAction)', 'Error(Contract, #306)']);
-    assert.deepEqual(hostErrors(undefined), []);
-  });
-});
+const authError = xdr.ScVal.scvError(xdr.ScError.sceAuth(xdr.ScErrorCode.scecInvalidAction));
 
 /** An RPC server that answers `sendTransaction` from a script, one entry per call. */
 function scripted(
@@ -372,6 +283,43 @@ describe('mustFailAtSignatureCheck', () => {
     await assert.rejects(
       mustFailAtSignatureCheck('one signature of three', async () => {}),
       /went through, and it must not have/,
+    );
+  });
+});
+
+describe('onChainWasmHash', () => {
+  const holding = (executable: xdr.ContractExecutable | null): rpc.Server => {
+    const entries = executable
+      ? [
+          {
+            val: xdr.LedgerEntryData.contractData(
+              new xdr.ContractDataEntry({
+                ext: xdr.ExtensionPoint.v0(),
+                contract: new Contract(CONTRACT).address().toScAddress(),
+                key: xdr.ScVal.scvLedgerKeyContractInstance(),
+                durability: xdr.ContractDataDurability.persistent,
+                val: xdr.ScVal.scvContractInstance(
+                  new xdr.ScContractInstance({ executable, storage: null }),
+                ),
+              }),
+            ),
+          },
+        ]
+      : [];
+    return { getLedgerEntries: async () => ({ entries }) } as unknown as rpc.Server;
+  };
+
+  it('answers in hex, the form the deployment record holds', async () => {
+    const hash = new Uint8Array(32).fill(0x0a);
+    const server = holding(xdr.ContractExecutable.contractExecutableWasm(hash));
+    assert.equal(await onChainWasmHash(server, CONTRACT), '0a'.repeat(32));
+  });
+
+  it('is null for a contract that is not there, and refuses one without wasm', async () => {
+    assert.equal(await onChainWasmHash(holding(null), CONTRACT), null);
+    await assert.rejects(
+      onChainWasmHash(holding(xdr.ContractExecutable.contractExecutableStellarAsset()), CONTRACT),
+      /not a wasm contract/,
     );
   });
 });

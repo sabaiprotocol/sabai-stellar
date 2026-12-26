@@ -1,38 +1,23 @@
-import { OutcomeUnknown, SigningError } from './txErrors';
-
-const STROOPS_IN_XLM = 10_000_000n;
-/**
- * The contracts take i128 amounts, but XLM moves through the native asset
- * contract, whose balances are i64: no account can pay more than this.
- */
-const I64_MAX = 2n ** 63n - 1n;
+import { decimalToStroops, MAX_STROOPS, stroopsToDecimal } from '@sabai/chain';
+import { bytesToHex, type EventBatch, OutcomeUnknown } from '@sabai/soroban';
+import { PAYMENT_ASSET } from '../config/deployment';
+import { SigningError } from './wallet/port';
 
 /** 1000000000n -> "100" ; 1234567n -> "0.1234567" (trailing zeros trimmed). */
-export function stroopsToXlm(stroops: bigint): string {
-  // The sign is split off first: BigInt division truncates toward zero and the
-  // remainder keeps the sign, so -1234567n would otherwise print "0.-1234567".
-  const sign = stroops < 0n ? '-' : '';
-  const abs = stroops < 0n ? -stroops : stroops;
-  const whole = abs / STROOPS_IN_XLM;
-  const frac = (abs % STROOPS_IN_XLM).toString().padStart(7, '0').replace(/0+$/, '');
-  return `${sign}${whole}${frac ? `.${frac}` : ''}`;
+export function stroopsToAmount(stroops: bigint): string {
+  return stroopsToDecimal(stroops).replace(/\.?0+$/, '');
 }
 
 /**
- * "120.5" -> 1205000000n ; null when the input is not a positive XLM amount.
+ * "120.5" -> 1205000000n ; null when the input is not an amount someone can pay.
  *
  * Strict on purpose, because the result is signed for. Zero is refused: every
- * contract entrypoint that takes an amount rejects it. More than seven decimals
- * are refused rather than rounded, and so is a comma - "1,000" is one XLM to
- * half the world and a thousand to the other half. So is anything past the
- * i64 range of an XLM balance, which no transaction could ever pay.
+ * contract entrypoint that takes an amount rejects it. So is anything past the
+ * i64 range of an asset balance, which no transaction could ever pay.
  */
-export function xlmToStroops(input: string): bigint | null {
-  const m = input.trim().match(/^(\d+)(?:\.(\d{1,7}))?$/);
-  if (!m) return null;
-  const [, whole = '', frac = ''] = m;
-  const stroops = BigInt(whole) * STROOPS_IN_XLM + BigInt(frac.padEnd(7, '0'));
-  return stroops > 0n && stroops <= I64_MAX ? stroops : null;
+export function amountToStroops(input: string): bigint | null {
+  const stroops = decimalToStroops(input);
+  return stroops !== null && stroops > 0n && stroops <= MAX_STROOPS ? stroops : null;
 }
 
 /**
@@ -55,8 +40,14 @@ export function formatAmount(value: string | number | bigint): string {
   return frac ? `${formatted}.${frac}` : formatted;
 }
 
-export function formatXlm(stroops: bigint): string {
-  return formatAmount(stroopsToXlm(stroops));
+/** An amount without its unit, for where the unit stands apart: "1,234.5". */
+export function formatStroops(stroops: bigint): string {
+  return formatAmount(stroopsToAmount(stroops));
+}
+
+/** An amount of the payment asset, with its code: "1,234.5 XLM". */
+export function formatPayment(stroops: bigint): string {
+  return `${formatStroops(stroops)} ${PAYMENT_ASSET.code}`;
 }
 
 export function shortAddress(address: string): string {
@@ -208,7 +199,7 @@ export const CONTRACT_ERRORS: ContractErrors = {
   902: 'There is no admin handover waiting to be accepted.',
 };
 
-export const DECLINED_MESSAGE = 'Signature request was declined in Freighter.';
+export const declinedMessage = (wallet: string) => `Signature request was declined in ${wallet}.`;
 /* Narrow on purpose: "insufficient" alone also names an underpriced fee and a
    resource shortfall, neither of which a top-up fixes. */
 const NO_FUNDS = /not sufficient|insufficient balance|underfunded|enough XLM/i;
@@ -230,8 +221,8 @@ const truncated = (text: string) => (text.length > 220 ? `${text.slice(0, 220)}â
 export function txErrorMessage(error: unknown): string {
   if (error instanceof SigningError) {
     return error.declined
-      ? DECLINED_MESSAGE
-      : truncated(`Freighter did not sign this transaction: ${error.message}`);
+      ? declinedMessage(error.wallet)
+      : truncated(`${error.wallet} did not sign this transaction: ${error.message}`);
   }
   if (error instanceof OutcomeUnknown) return error.message;
 
@@ -261,3 +252,24 @@ export function txFailure(error: unknown): TxFailure {
     ? { step: 'unknown', message, hash: error.hash, validUntil: error.validUntil }
     : { step: 'error', message };
 }
+
+/**
+ * What a batch leaves out, in one sentence for under the list it fills - or
+ * null when it is complete. Every view of events says it the same way.
+ */
+export function batchNotice(
+  batch: Pick<EventBatch<unknown>, 'truncated' | 'undecoded'>,
+): string | null {
+  const parts: string[] = [];
+  if (batch.truncated) {
+    parts.push('The oldest events in the window were left out to keep the read small.');
+  }
+  if (batch.undecoded > 0) {
+    parts.push(
+      `${plural(batch.undecoded, 'event')} could not be read and ${batch.undecoded === 1 ? 'is' : 'are'} not listed.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
+export { bytesToHex };

@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useWallet } from '@/components/WalletProvider';
 import { useTxAction } from '@/hooks/useTxAction';
-import { exchangeCall } from '@/lib/calls';
-import type { Order } from '@/lib/stellar';
+import { useWallet } from '@/hooks/useWallet';
+import type { Order } from '@/lib/chain';
+import { exchangeCall } from '@/lib/chain';
 
 /**
  * Cancel one of the connected wallet's own orders. The escrowed shares come

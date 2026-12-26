@@ -1,7 +1,7 @@
 # Contributing
 
-Issues and pull requests are welcome. A security problem is not an issue:
-see [SECURITY.md](SECURITY.md) and report it privately.
+Issues and pull requests are welcome. Do not open an issue for a security
+problem. See [SECURITY.md](SECURITY.md) and report the problem privately.
 
 ## Prerequisites
 
@@ -12,12 +12,11 @@ see [SECURITY.md](SECURITY.md) and report it privately.
 | Stellar CLI | 30.0.1 | `cargo install --locked stellar-cli@30.0.1`, or the release binary |
 | Freighter | current | only to use the dApp on testnet |
 
-The versions are exact on purpose. The wasm a contract compiles to depends on
-the compiler and the CLI, and `npm run verify-wasm` proves that what runs on
-testnet is this source by comparing hashes - which only works if everyone
-builds with the same tools. CI installs the same Rust from
-`rust-toolchain.toml` and the same CLI, checksum-verified, from
-`.github/actions/contract-toolchain`.
+The versions are exact on purpose. The wasm output of a contract depends on the
+compiler and the CLI. `npm run verify-wasm` compares hashes to prove that the
+code on testnet is this source. This proof works only if everyone builds with the
+same tools. CI installs the same Rust from `rust-toolchain.toml`. It installs the
+same CLI, checksum-verified, from `.github/actions/contract-toolchain`.
 
 ```bash
 npm ci
@@ -36,74 +35,78 @@ cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-The registry's `demo` feature adds the self-service `register` that the
-public testnet demo relies on. It must never reach a mainnet build; CI builds
-both sets and checks the registry interface of each.
+The registry's `demo` feature adds the self-service `register` function. The
+public testnet demo relies on it. This feature must never reach a mainnet build.
+CI builds both sets and checks the registry interface of each.
 
 TypeScript:
 
 ```bash
 npx biome ci .                                 # lint and format check; npm run lint:fix fixes
+npm run typecheck --workspace packages/chain
+npm run typecheck --workspace packages/soroban
 npm run typecheck --workspace scripts
 npx tsc --noEmit --project web/tsconfig.json
 npm test                                       # unit tests, offline
 npm run build --workspace web
 ```
 
-`npm test` needs no key and no network. The scripts that do touch testnet -
-`deploy`, `upgrade`, `admin`, `seed-demo`, `smoke-buy`, the drills and the rest
-listed in the README - read keys from `.env` (start from `.env.example`) and
-are run by hand, never by CI.
+`npm test` needs no key and no network. Some scripts do use testnet: `deploy`,
+`upgrade`, `admin`, `seed-demo`, `smoke-buy`, the drills and the other scripts in
+the README. These scripts read keys from `.env` (start from `.env.example`). A
+person runs them by hand. CI never runs them.
 
 ### Contract bindings
 
-The TypeScript clients in `packages/bindings/` are generated from the
-contracts and committed, `dist/` included, so the dApp builds without Rust.
-After any change to a contract's interface:
+The TypeScript clients in `packages/bindings/` are generated from the contracts.
+They are committed, `dist/` included, so the dApp builds without Rust. After any
+change to the interface of a contract, run this command:
 
 ```bash
 npm run bindings --workspace scripts
 ```
 
-and commit `src/` and `dist/` together. CI rebuilds `dist/` and fails if it
-differs from what is committed.
+Commit `src/` and `dist/` together. CI rebuilds `dist/`. CI fails if the result
+differs from the committed files.
 
 ## Commits
 
-- One coherent change per commit.
-- Subject: `type: summary` or `type(scope): summary`, lower case, imperative,
-  no full stop - for example `fix(token): refuse a zero-amount burn`. Types:
-  `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`.
-- Body: why the change is needed, and anything a reviewer could not tell
-  from the diff.
+- Make one coherent change in each commit.
+- Write the subject as `type: summary` or `type(scope): summary`. Use lower case,
+  the imperative and no full stop, for example
+  `fix(token): refuse a zero-amount burn`. The types are `feat`, `fix`,
+  `refactor`, `test`, `docs`, `ci` and `chore`.
+- In the body, write why the change is needed. Also write anything that a
+  reviewer cannot learn from the diff.
 - Never commit `.env`, `deployments/demo-wallets.json` or any key.
 
-Editors pick up formatting from [`.editorconfig`](.editorconfig); Biome is the
-authority for TypeScript and JSON, `rustfmt` for Rust.
+Editors read the formatting rules from [`.editorconfig`](.editorconfig). Biome is
+the authority for TypeScript and JSON. `rustfmt` is the authority for Rust.
 
 ## Contract changes
 
-A change under `contracts/` also needs:
+A change under `contracts/` also needs these items:
 
-- **tests**, for the new behaviour and for its failure paths - each error a
-  caller can hit, by its code;
-- **an entry in `CHANGELOG.md`**;
-- **regenerated bindings**, if the interface changed (see above);
-- **a note on storage**, if the stored data changes shape: `npm run upgrade`
-  swaps the code and leaves storage as it is, so say what migrates it, or why
-  nothing has to.
+- **tests** for the new behaviour and for its failure paths. Test each error that
+  a caller can get, by its code.
+- **an entry in `CHANGELOG.md`**.
+- **regenerated bindings**, if the interface changed (see above).
+- **a note on storage**, if the stored data changes shape. `npm run upgrade`
+  replaces the code and does not change storage. State what migrates the data, or
+  why no migration is necessary.
 
-Any change to contract code changes its wasm hash. Until testnet runs the new
-build and `deployments/testnet.json` records it, the daily
-`verify deployment` workflow reports the difference - that is intended.
+Any change to contract code changes its wasm hash. The daily
+`verify deployment` workflow reports the difference. It does so until testnet
+runs the new build and `deployments/testnet.json` records it. This is
+intentional.
 
 ## Pull requests
 
-Fill in the template. The `ci` workflow has to pass; `advisories` reports
-known vulnerabilities in dependencies separately. Every change is reviewed by
-the owners in [`.github/CODEOWNERS`](.github/CODEOWNERS).
+Fill in the template. The `ci` workflow must pass. The `advisories` workflow
+separately reports known vulnerabilities in dependencies. The owners in
+[`.github/CODEOWNERS`](.github/CODEOWNERS) review every change.
 
 ## License
 
-Contributions are accepted under the [MIT license](LICENSE). Add yourself to
+Contributions are accepted under the [MIT license](LICENSE). Add your name to
 [CONTRIBUTORS.md](CONTRIBUTORS.md) with your first commit.

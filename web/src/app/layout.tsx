@@ -5,8 +5,8 @@ import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { Providers } from '@/components/Providers';
 import { Sidebar } from '@/components/Sidebar';
-import { DEMO_ASSET } from '@/config/asset';
-import { STORAGE_KEYS } from '@/config/storage';
+import { DEMO_ASSET } from '@/constants/asset';
+import { STORAGE_KEYS } from '@/constants/storage';
 import '@/styles/global.scss';
 
 const inter = localFont({

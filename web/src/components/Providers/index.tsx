@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
-import { WalletProvider } from '@/components/WalletProvider';
+import { WalletProvider } from '@/components/wallet/WalletProvider';
 
 function createQueryClient(): QueryClient {
   return new QueryClient({

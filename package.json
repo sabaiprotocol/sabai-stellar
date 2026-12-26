@@ -10,7 +10,9 @@
   "workspaces": [
     "web",
     "scripts",
-    "packages/bindings/*"
+    "packages/bindings/*",
+    "packages/chain",
+    "packages/soroban"
   ],
   "scripts": {
     "lint": "biome check .",
@@ -26,8 +28,21 @@
     "@biomejs/biome": "^2.5.5",
     "typescript": "~6.0.3"
   },
-  "//overrides": "Transitive advisories that upstream still pins to a vulnerable version. Drop each entry once the parent ships the fix on its own.",
+  "//overrides": "Transitive advisories that upstream still pins to a vulnerable version. Drop each entry once the parent ships the fix on its own. The entries that point to packages/not-installed are wallet SDKs this app does not use: see the README there.",
   "overrides": {
+    "@albedo-link/intent": "file:./packages/not-installed",
+    "@creit.tech/xbull-wallet-connect": "file:./packages/not-installed",
+    "@hot-wallet/sdk": "file:./packages/not-installed",
+    "@ledgerhq/hw-app-str": "file:./packages/not-installed",
+    "@ledgerhq/hw-transport": "file:./packages/not-installed",
+    "@ledgerhq/hw-transport-webusb": "file:./packages/not-installed",
+    "@lobstrco/signer-extension-api": "file:./packages/not-installed",
+    "@metamask/connect-stellar": "file:./packages/not-installed",
+    "@reown/appkit": "file:./packages/not-installed",
+    "@stellar/freighter-api": "^6.0.1",
+    "@trezor/connect-web": "file:./packages/not-installed",
+    "@walletconnect/sign-client": "file:./packages/not-installed",
+    "@walletconnect/types": "file:./packages/not-installed",
     "axios": "^1.22.0",
     "css-what": "^8.1.0",
     "domutils": "^4.1.2",

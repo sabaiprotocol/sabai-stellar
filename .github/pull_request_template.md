@@ -1,21 +1,21 @@
 ## What and why
 
-<!-- What changes, and the reason for it. Link the issue if there is one. -->
+<!-- Describe what changes and why. Link the issue if there is one. -->
 
 ## How it was checked
 
-<!-- Commands run and what they showed. Anything that touched testnet: which
-script, and the transaction or explorer links. -->
+<!-- List the commands that you ran and what they showed. For anything that
+touched testnet, give the script and the transaction or explorer links. -->
 
 - [ ] `npx biome ci .`
-- [ ] `npm run typecheck --workspace scripts` and `npx tsc --noEmit --project web/tsconfig.json`
+- [ ] `npm run typecheck` in `packages/chain`, `packages/soroban` and `scripts`, and `npx tsc --noEmit --project web/tsconfig.json`
 - [ ] `npm test`
 - [ ] Contracts changed: `npm run test:contracts`, `cargo fmt --all --check`,
       `cargo clippy --all-targets --locked -- -D warnings`
 
 ## Contract changes
 
-<!-- Delete this section if contracts/ is untouched. -->
+<!-- Delete this section if you did not change contracts/. -->
 
 - [ ] New behaviour has tests, including the failure paths
 - [ ] `CHANGELOG.md` has an entry

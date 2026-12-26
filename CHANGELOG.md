@@ -8,24 +8,50 @@ file's history.
 
 ## Unreleased
 
-No contract changes: the deployed wasm and its hashes are the same.
+The contracts did not change. The deployed wasm and its hashes are the same.
 
-- **The weekly `dependencies` report works.** It stopped at `npm outdated`,
-  which exits 1 whenever a package is behind, so no scheduled run ever wrote
-  its report.
-- **`css-what` 8.1.0 and `semver` 7.8.6**, through `overrides`, close four npm
-  advisories. The packages that use them still ask for vulnerable versions.
-- **`axios` 1.22.0 and `domutils` 4.1.2**, the same way, close six more that were
-  published on 22 December 2026. `axios` is what the Stellar SDK makes its
-  requests with; `domutils` is used only to build the icon sprite.
-- **`@stellar/stellar-sdk` 16.4.1**, which knows the protocol 30 types. With
-  16.3.1 `getLatestLedger()` failed on testnet with an XDR read error. Nothing
-  here calls it, but the SDK does, to sign authorization entries and to read an
-  asset balance.
-- **Three `serde_json` advisories are passed over for now**, with the reason in
-  [`.cargo/audit.toml`](.cargo/audit.toml). The crate runs only while the
-  contracts are being compiled, but the fixed version changes the bytes of
-  `share_token.wasm`. It will be raised with the next contract upgrade.
+### Changed
+
+- **`@stellar/stellar-sdk` is now 17.5.0.** It knows the protocol 30 types.
+  With 16.3.1, `getLatestLedger()` failed on testnet with an XDR read error.
+  In version 17 a hash is a plain byte array, and `toString('hex')` on it prints
+  decimal numbers without an error. The code now converts transaction, wasm and
+  document hashes to hex explicitly. A test covers each conversion.
+- **New package `packages/chain`.** It holds the network, the deployment record
+  and the payment asset. The web app and the scripts use it. Set
+  `NEXT_PUBLIC_STELLAR_NETWORK` to select the network of a web build. Testnet is
+  the default, and it is the only network with a deployment.
+- **New package `packages/soroban`.** It holds the calls, reads, transactions and
+  events of the five contracts. The web app and the scripts use it. The code came
+  from them. Two texts are different: the message for a wrong signature says "your
+  wallet" and not "Freighter", and a price of 1,000 or more has a thousands
+  separator.
+- **The web app connects through Stellar Wallets Kit 2.8.0.** The app knows one
+  wallet interface, and each wallet is an adapter behind it. Freighter is still
+  the only wallet on offer. The kit lists 12 more wallet SDKs, and this app
+  does not install them. [`packages/not-installed`](packages/not-installed)
+  gives the reason.
+- **New folder layout in the web app.** The components are grouped by function.
+  A test makes sure that imports go in one direction.
+
+### Fixed
+
+- **The weekly `dependencies` report works.** `npm outdated` exits with code 1
+  when a package is not up to date. This stopped each scheduled run before it
+  wrote the report.
+
+### Security
+
+- **`css-what` 8.1.0 and `semver` 7.8.6** close four npm advisories. They are set
+  through `overrides`, because their parent packages still ask for vulnerable
+  versions.
+- **`axios` 1.22.0 and `domutils` 4.1.2** close six more advisories in the same
+  way. These were published on 22 December 2026. The Stellar SDK uses `axios` for
+  its requests. Only the build of the icon sprite uses `domutils`.
+- **Three `serde_json` advisories stay open for now.**
+  [`.cargo/audit.toml`](.cargo/audit.toml) gives the reason. The crate runs only
+  when the contracts compile, but the fixed version changes the bytes of
+  `share_token.wasm`. The next contract upgrade will include it.
 
 ## 0.2.1
 

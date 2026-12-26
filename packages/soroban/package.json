@@ -1,0 +1,26 @@
+{
+  "name": "@sabai/soroban",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The Sabai contracts on Soroban: typed calls, reads, transactions and events",
+  "exports": "./src/index.ts",
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sabai/bindings-asset-sale": "*",
+    "@sabai/bindings-exchange": "*",
+    "@sabai/bindings-registry": "*",
+    "@sabai/bindings-rewards": "*",
+    "@sabai/bindings-share-token": "*",
+    "@sabai/chain": "*",
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "vitest": "^5.1.2"
+  }
+}

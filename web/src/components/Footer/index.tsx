@@ -1,4 +1,5 @@
-import { DEPLOYMENT, EXPLORER } from '@/lib/stellar';
+import { DEPLOYMENT } from '@/config/deployment';
+import { EXPLORER } from '@/config/network';
 import styles from './Footer.module.scss';
 
 export function Footer() {

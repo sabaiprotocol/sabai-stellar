@@ -2,10 +2,10 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
-import { useWallet } from '@/components/WalletProvider';
-import type { ContractCall } from '@/lib/calls';
+import { useWallet } from '@/hooks/useWallet';
+import type { ContractCall } from '@/lib/chain';
 import { txFailure } from '@/lib/format';
-import { confirmTransaction, invokeContract, TX_PHASE_LABEL, type TxPhase } from '@/lib/tx';
+import { confirmTransaction, invokeContract, phaseLabel, type TxPhase } from '@/lib/tx';
 
 /**
  * `meta` is whatever the caller wants to keep next to the call: the amount at
@@ -78,7 +78,7 @@ export function visibleTx<T>(last: LastTx<T>, address: string | null): TxState<T
  * follows a sent transaction exist once.
  */
 export function useTxAction<T = void>() {
-  const { address } = useWallet();
+  const { address, wallet } = useWallet();
   const queryClient = useQueryClient();
   const [last, setLast] = useState<LastTx<T>>({ by: null, tx: IDLE });
   // State updates land a render later than a second click can: the ref is
@@ -119,10 +119,10 @@ export function useTxAction<T = void>() {
         return null;
       }
       return track(address, meta, (onPhase) =>
-        invokeContract(call, { publicKey: address, onPhase }),
+        invokeContract(call, { publicKey: address, wallet, onPhase }),
       );
     },
-    [address, track],
+    [address, wallet, track],
   );
 
   /** Ask again about a call whose outcome was left unknown. */
@@ -146,7 +146,7 @@ export function useTxAction<T = void>() {
      */
     unresolved: state.step === 'unknown',
     /** What the button says while it works, or null when it is not working. */
-    label: state.step === 'signing' ? TX_PHASE_LABEL[state.phase] : null,
+    label: state.step === 'signing' ? phaseLabel(state.phase, wallet.name) : null,
     run,
     recheck,
   };

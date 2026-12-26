@@ -3,8 +3,20 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  type ContractKey,
+  type Deployment,
+  decimalToStroops,
+  MAX_STROOPS,
+  type Network,
+  STROOPS_PER_UNIT,
+  stroopsToDecimal,
+  TESTNET,
+} from '@sabai/chain';
 import { Keypair, Networks, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 import dotenv from 'dotenv';
+
+export { type ContractKey, type Deployment, type Network, TESTNET };
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CONTRACTS_DIR = join(ROOT, 'contracts');
@@ -13,28 +25,6 @@ export const ENV_FILE = join(ROOT, '.env');
 
 /** Where a variable is read from: `process.env` in the scripts, a plain object in the tests. */
 export type EnvSource = Readonly<Record<string, string | undefined>>;
-
-/** Which network the scripts talk to, and where its record of deployed contracts lives. */
-export interface Network {
-  /** Label recorded in the deployment file, and that file's name. */
-  name: string;
-  rpcUrl: string;
-  passphrase: string;
-  horizonUrl: string;
-  friendbotUrl: string;
-  /** Base URL of a block explorer for this network; links are built on it. */
-  explorerUrl: string;
-}
-
-/** The public demo, and what every script uses when nothing says otherwise. */
-export const TESTNET: Network = {
-  name: 'testnet',
-  rpcUrl: 'https://soroban-testnet.stellar.org',
-  passphrase: Networks.TESTNET,
-  horizonUrl: 'https://horizon-testnet.stellar.org',
-  friendbotUrl: 'https://friendbot.stellar.org',
-  explorerUrl: 'https://stellar.expert/explorer/testnet',
-};
 
 /**
  * The network, from the environment, with testnet as the default.
@@ -219,22 +209,11 @@ export async function withTimeout<T>(label: string, promise: Promise<T>, ms: num
 /** How long one HTTP request to friendbot or an RPC endpoint may take. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-/** Stroops in one XLM: the native asset has seven decimal places. */
-export const STROOPS_PER_XLM = 10_000_000n;
-
-/**
- * The most stroops any amount on the network can be: balances are signed
- * 64-bit integers. Anything larger typed on a command line is a typo.
- */
-const MAX_STROOPS = 2n ** 63n - 1n;
+/** Stroops in one XLM. */
+export const STROOPS_PER_XLM = STROOPS_PER_UNIT;
 
 /** A stroop amount as XLM, exactly and with all seven decimals: `1234500000n` -> `123.4500000`. */
-export function formatXlm(stroops: bigint): string {
-  const sign = stroops < 0n ? '-' : '';
-  const magnitude = stroops < 0n ? -stroops : stroops;
-  const fraction = (magnitude % STROOPS_PER_XLM).toString().padStart(7, '0');
-  return `${sign}${magnitude / STROOPS_PER_XLM}.${fraction}`;
-}
+export const formatXlm = stroopsToDecimal;
 
 /**
  * An amount of XLM typed on the command line, in stroops.
@@ -246,12 +225,10 @@ export function formatXlm(stroops: bigint): string {
  */
 export function parseXlm(what: string, raw: string | undefined): bigint {
   const text = raw?.trim() ?? '';
-  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(text);
-  if (!match) {
+  const stroops = decimalToStroops(text);
+  if (stroops === null) {
     throw new Error(`${what} needs an amount in XLM, such as 25 or 0.5, got "${text}"`);
   }
-  const [, whole = '0', fraction = ''] = match;
-  const stroops = BigInt(whole) * STROOPS_PER_XLM + BigInt(fraction.padEnd(7, '0'));
   if (stroops <= 0n) throw new Error(`${what} needs an amount above zero, got "${text}"`);
   if (stroops > MAX_STROOPS) throw new Error(`${what} is more XLM than can exist, got "${text}"`);
   return stroops;
@@ -952,10 +929,9 @@ export const CONTRACTS = [
     wasm: 'rewards_distributor.wasm',
     bindings: 'rewards',
   },
-] as const;
+] as const satisfies readonly { key: ContractKey; name: string; wasm: string; bindings: string }[];
 
 export type Contract = (typeof CONTRACTS)[number];
-export type ContractKey = Contract['key'];
 
 /** The table entry for a contract key. */
 export function contractFor(key: ContractKey): Contract {
@@ -967,44 +943,6 @@ export function contractFor(key: ContractKey): Contract {
 /** The npm name of a contract's generated bindings, under packages/bindings/<dir>. */
 export function bindingsPackage(contract: Contract): string {
   return `@sabai/bindings-${contract.bindings}`;
-}
-
-export interface Deployment {
-  network: string;
-  protocolVersion: number;
-  updatedAt: string;
-  asset: {
-    name: string;
-    symbol: string;
-    priceStroops: string;
-    totalShares: string;
-    buybackDiscountBps: number;
-    saleCommissionBps: number;
-  };
-  accounts: {
-    /** The 2-of-3 multisig. `governance.quorum` says what that means. */
-    admin: string;
-    operator: string;
-    treasury: string;
-    feeTo: string;
-    kycProvider: string;
-  };
-  governance: { quorum: number; signers: number; adminAccountLink: string };
-  contracts: Record<ContractKey, string> & { nativeSac: string };
-  links: Record<ContractKey, string>;
-  /** sha256 of the wasm deployed for each contract - see `npm run verify-wasm`. */
-  wasmHashes: Record<ContractKey, string>;
-  /**
-   * The git commit each contract's wasm was built from, so "which source is
-   * this?" has an answer that does not depend on anyone's memory. Ends in
-   * `-dirty` when `contracts/` had uncommitted changes at build time, which
-   * means the commit alone will NOT reproduce the hash above.
-   *
-   * Per contract because `upgrade` replaces them one at a time. Absent from
-   * records written before this field existed.
-   */
-  wasmCommits?: Partial<Record<ContractKey, string>>;
-  exchange: { commissionBps: number; minRateStroops: string; maxRateStroops: string };
 }
 
 /**
