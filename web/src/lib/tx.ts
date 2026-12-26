@@ -73,7 +73,11 @@ function signedCopyOf(prepared: Transaction, signed: string, wallet: string): Tr
     );
   }
   if ('innerTransaction' in returned || hashOf(returned) !== hashOf(prepared)) {
-    throw new SigningError(wallet, 'it returned a different transaction. This app sent nothing.', false);
+    throw new SigningError(
+      wallet,
+      'it returned a different transaction. This app sent nothing.',
+      false,
+    );
   }
   return returned;
 }
