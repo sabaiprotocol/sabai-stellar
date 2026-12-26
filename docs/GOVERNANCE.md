@@ -215,7 +215,7 @@ deployment enforces the multisig and the two-step handover.
   authority for the action. Examples are a pricing memo for a new price, or a
   court order or probate grant for a forced transfer. The first record is
   automatic. The second record is manual paperwork.
-- **No hardware signers.** The setup uses Freighter and a file. Ledger support
+- **No hardware signers.** The setup uses Varial (Freighter) and a file. Ledger support
   is a wallet question, not a contract question.
 
 ## Reproducing all of it

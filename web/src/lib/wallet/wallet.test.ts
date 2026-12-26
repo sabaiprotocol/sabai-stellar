@@ -174,6 +174,9 @@ describe('which wallets are offered', () => {
   });
 
   it('keeps the id that saved sessions were stored under', () => {
+    // The id restores saved sessions, so it keeps the old name of the wallet.
     expect(WALLET.id).toBe('freighter');
+    expect(WALLET.name).toBe('Varial (Freighter)');
+    expect(WALLET.url).toBe('https://varialwallet.com/');
   });
 });

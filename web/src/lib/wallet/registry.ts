@@ -5,11 +5,12 @@ import type { WalletAdapter } from './port';
 
 /** Every wallet the app can work with, on any network. */
 const KNOWN: readonly [WalletAdapter, ...WalletAdapter[]] = [
-  // Freighter got the name Varial in October 2026. The extension is the same.
+  // Freighter got the name Varial in October 2026. The extension is the same, so
+  // the app shows both names. The id stays: it restores saved sessions.
   kitWallet(new VarialModule(), {
     id: 'freighter',
-    name: 'Freighter',
-    url: 'https://www.freighter.app/',
+    name: 'Varial (Freighter)',
+    url: 'https://varialwallet.com/',
     accountKind: 'classic',
     networks: 'any',
   }),

@@ -164,7 +164,7 @@ decision reaches the chain.
 sequenceDiagram
     autonumber
     participant I as Investor
-    participant W as dApp + Freighter
+    participant W as dApp + wallet
     participant P as KYC provider<br/>(SEP-12 anchor)
     participant C as compliance-registry
 

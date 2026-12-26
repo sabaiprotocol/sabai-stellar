@@ -155,7 +155,7 @@ export const DOCUMENTS: DemoDocument[] = [
         list: [
           'KYC/AML: the whitelist is self-service so reviewers can walk the whole flow. A production deployment gates it behind an identity provider (SEP-12) and sanctions screening.',
           `Issuer: no legal entity stands behind ${symbol}. In the reference structure one company is formed per asset — a Wyoming DAO LLC — and the tokens are membership interests in it; the document set is drafted (docs/legal/ in the repository, hashed onto the share token) but nothing is incorporated and no title has been transferred.`,
-          'Custody: keys stay in the user’s Freighter wallet, and nothing here recovers them. If they are lost, the admin multisig can return that wallet’s shares to the treasury (see the token terms), but this demo has no process for handing them to the holder again.',
+          'Custody: keys stay in the user’s own wallet, and nothing here recovers them. If they are lost, the admin multisig can return that wallet’s shares to the treasury (see the token terms), but this demo has no process for handing them to the holder again.',
           'Market data: prices are whatever participants set on testnet — they reflect nothing real.',
         ],
       },

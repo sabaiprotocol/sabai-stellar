@@ -353,7 +353,7 @@ export interface Env {
   /**
    * Hot key for the day-to-day switches: halt, close the markets,
    * distribute a rent round. Cannot move shares, reprice, or promote itself.
-   * This is the key the admin panel expects in Freighter.
+   * This is the key the admin panel expects in the wallet.
    */
   operatorSecret: string;
   operatorPublic: string;
