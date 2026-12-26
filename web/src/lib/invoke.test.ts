@@ -1,7 +1,9 @@
 import {
   Account,
+  type FeeBumpTransaction,
   Keypair,
   Networks,
+  Operation,
   type rpc,
   SorobanDataBuilder,
   type Transaction,
@@ -110,6 +112,62 @@ describe('invokeContract', () => {
         onPhase: (phase) => phases.push(phase),
       }),
     ).rejects.toBe(declined);
+    expect(phases).toEqual(['preparing', 'signing']);
+    expect(sent).toEqual([]);
+    expect(looked).toEqual([]);
+  });
+
+  /** The transaction the wallet was given, changed and signed again. */
+  const altered = (
+    envelope: string,
+    change: (tx: Transaction) => Transaction | FeeBumpTransaction,
+  ): string => {
+    const tx = change(TransactionBuilder.fromXDR(envelope, Networks.TESTNET) as Transaction);
+    tx.sign(signer);
+    return tx.toXDR();
+  };
+
+  it.each<[string, (envelope: string) => string, RegExp]>([
+    [
+      'another fee',
+      (envelope) =>
+        altered(envelope, (tx) => TransactionBuilder.cloneFrom(tx, { fee: '999999' }).build()),
+      /different transaction/,
+    ],
+    [
+      'another call',
+      (envelope) =>
+        altered(envelope, (tx) =>
+          TransactionBuilder.cloneFrom(tx)
+            .clearOperations()
+            .addOperation(Operation.bumpSequence({ bumpTo: '99' }))
+            .build(),
+        ),
+      /different transaction/,
+    ],
+    [
+      'a fee bump around it',
+      (envelope) =>
+        altered(envelope, (tx) => {
+          tx.sign(signer);
+          return TransactionBuilder.buildFeeBumpTransaction(signer, '200000', tx, Networks.TESTNET);
+        }),
+      /different transaction/,
+    ],
+    ['something unreadable', () => 'not xdr', /unreadable transaction/],
+  ])('sends nothing when the wallet returns %s', async (_, answer, message) => {
+    const { sent, looked } = fakeRpc();
+    const phases: TxPhase[] = [];
+    const attempt = invokeContract(buy(), {
+      publicKey: ADDRESS,
+      wallet: walletThat(async (envelope) => answer(envelope)),
+      onPhase: (phase) => phases.push(phase),
+    });
+    await expect(attempt).rejects.toBeInstanceOf(SigningError);
+    await expect(attempt).rejects.toMatchObject({
+      declined: false,
+      message: expect.stringMatching(message),
+    });
     expect(phases).toEqual(['preparing', 'signing']);
     expect(sent).toEqual([]);
     expect(looked).toEqual([]);
