@@ -35,7 +35,7 @@ export class HistoryService {
     const page = rows.slice(0, limit);
     const last = rows.length > limit ? page.at(-1) : undefined;
     return {
-      items: page.map((row) => toBody(contracts, row)),
+      items: page.flatMap((row) => toBody(contracts, row) ?? []),
       nextCursor: last ? encodeCursor(generation, last.eventId) : null,
     };
   }
@@ -44,12 +44,14 @@ export class HistoryService {
 /**
  * The event as the API shows it. The fields are decoded here and not when the
  * indexer stores the event. Thus a better decoder also reads the old events.
+ * Null for a contract that is not ours. The indexer does not store such an event,
+ * and one bad row must not break the page.
  */
-function toBody(contracts: ActiveDeployment['contracts'], row: StoredEvent): EventBody {
+function toBody(contracts: ActiveDeployment['contracts'], row: StoredEvent): EventBody | null {
   const contract = (Object.keys(contracts) as (keyof typeof contracts)[]).find(
     (key) => contracts[key] === row.contractId,
   );
-  if (!contract) throw new Error(`event ${row.eventId} is from a contract that is not ours`);
+  if (!contract) return null;
   const base = {
     id: row.eventId,
     ledger: row.ledger,

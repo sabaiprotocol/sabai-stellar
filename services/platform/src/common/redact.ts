@@ -6,7 +6,8 @@
 export function redactUrls(text: string): string {
   // First the user and the password of a database. The password can have any character.
   const withoutUser = text.replace(/\b(postgres(?:ql)?:\/\/)\S*@/gi, '$1');
-  return withoutUser.replace(/\b(?!file:)[a-z][a-z\d+.-]*:\/\/[^\s'"<>)\]]+/gi, (raw) => {
+  return withoutUser.replace(/(?<![a-z\d+.-])([a-z\d+.-]+):\/\/[^\s'"<>]+/gi, (raw, scheme) => {
+    if (scheme.toLowerCase() === 'file') return raw;
     if (!URL.canParse(raw)) return '<url>';
     const { protocol, host } = new URL(raw);
     return `${protocol}//${host}`;

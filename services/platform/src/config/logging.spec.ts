@@ -39,6 +39,11 @@ describe('the log', () => {
     expect(text).not.toContain('secret');
   });
 
+  it('has no key of a URL if the error has its own `msg`', () => {
+    const error = Object.assign(new Error('at https://rpc.example.com/secret-key'), { msg: 'x' });
+    expect(logged((logger) => logger.error(error))).not.toContain('secret');
+  });
+
   it('has the path of a request, without its headers and its IP address', () => {
     const text = logged((logger) =>
       logger.info({

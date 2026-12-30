@@ -16,8 +16,9 @@ import {
 } from '../../infra/stellar/stellar-rpc.ts';
 import { DeploymentService } from '../deployment/deployment.service.ts';
 import type { ActiveDeployment } from '../deployment/deployment.store.ts';
-import { CursorMovedError, type Gap, IndexerStore } from './indexer.store.ts';
+import { CursorMovedError, type Gap, IndexerStore, type PageToSave } from './indexer.store.ts';
 import { completedLedger, decideRange, type Position } from './ledger-position.ts';
+import { checkPage } from './page-check.ts';
 
 /** The pause at the end of the network. A ledger closes in about 5 seconds. */
 export const TIP_PAUSE_MS = 5_000;
@@ -98,7 +99,7 @@ export class IndexerService implements OnApplicationBootstrap, OnModuleDestroy {
       if (!(error instanceof LedgerRangeError) || gap !== null) throw error;
       return this.outOfRange(position, error);
     }
-    return this.save(position, page, gap);
+    return this.save(position, start, page, gap);
   }
 
   private async outOfRange(position: Position, range: LedgerRangeError): Promise<number> {
@@ -129,16 +130,22 @@ export class IndexerService implements OnApplicationBootstrap, OnModuleDestroy {
       this.stop.signal,
     );
     if (gap) this.logger.error(`Events are lost: RPC has no ledgers ${gap.from} - ${gap.to}`);
-    return this.save(position, page, gap);
+    return this.save(position, { startLedger }, page, gap);
   }
 
-  private async save(position: Position, page: EventsPage, gap: Gap | null): Promise<number> {
+  private async save(
+    position: Position,
+    start: PageStart,
+    page: EventsPage,
+    gap: Gap | null,
+  ): Promise<number> {
     const { id: deploymentId, contracts } = this.current();
     const { cursor, latestLedger } = page;
     // A node that is behind can give an older cursor. The same cursor means that
     // no ledger closed. Neither is progress, so the time of the last progress
     // does not change, and the API shows that the data is old.
     if (position.cursor !== null && cursor <= position.cursor) return TIP_PAUSE_MS;
+    checkPage(page, Object.values(contracts), start);
 
     const events = page.events.map((raw) => ({
       raw,
@@ -163,13 +170,19 @@ export class IndexerService implements OnApplicationBootstrap, OnModuleDestroy {
       this.logger.warn(error.message);
       return TIP_PAUSE_MS;
     }
-    for (const { raw, described } of events) {
-      if (described.status === 'decoded') continue;
-      const reason = described.status === 'failed' ? `: ${described.reason}` : '';
-      this.logger.warn(`Event ${raw.id} (${described.name}) is ${described.status}${reason}`);
-    }
+    this.warnNotDecoded(events);
     const isTip = lastLedger >= latestLedger - 1 && page.events.length < PAGE_LIMIT;
     return isTip ? TIP_PAUSE_MS : 0;
+  }
+
+  /** One line for each page, because one page can have many such events. */
+  private warnNotDecoded(events: PageToSave['events']): void {
+    const [first, ...others] = events.filter(({ described }) => described.status !== 'decoded');
+    if (!first) return;
+    const { raw, described } = first;
+    const reason = described.status === 'failed' ? `: ${described.reason}` : '';
+    const more = others.length > 0 ? ` (and ${others.length} more in this page)` : '';
+    this.logger.warn(`Event ${raw.id} (${described.name}) is ${described.status}${reason}${more}`);
   }
 
   private current(): ActiveDeployment {

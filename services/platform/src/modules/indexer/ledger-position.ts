@@ -9,6 +9,11 @@ export interface Position {
 const TOID_LEDGER_BITS = 32n;
 const ALL_32_BITS = 0xffff_ffffn;
 
+/** The ledger of an event id or of a cursor. */
+export function ledgerOf(pagingId: string): number {
+  return Number(BigInt(pagingId.split('-')[0] ?? '') >> TOID_LEDGER_BITS);
+}
+
 /**
  * The last ledger that a cursor completes.
  *
@@ -19,7 +24,7 @@ const ALL_32_BITS = 0xffff_ffffn;
  */
 export function completedLedger(cursor: string): number {
   const [toid = '0', index = '0'] = cursor.split('-');
-  const ledger = Number(BigInt(toid) >> TOID_LEDGER_BITS);
+  const ledger = ledgerOf(cursor);
   const isEnd = (BigInt(toid) & ALL_32_BITS) === ALL_32_BITS && BigInt(index) === ALL_32_BITS;
   return isEnd ? ledger : ledger - 1;
 }

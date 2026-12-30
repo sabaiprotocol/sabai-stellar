@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LedgerRangeError, StellarRpc } from './stellar-rpc.ts';
+import { LedgerRangeError, MAX_ANSWER_BYTES, PAGE_LIMIT, StellarRpc } from './stellar-rpc.ts';
 
 const CURSOR = '0000004294967295999-4294967295';
 const EVENT = {
@@ -20,12 +20,12 @@ let server: Server | undefined;
 const requests: Record<string, unknown>[] = [];
 
 /** An RPC that gives `body` to each request. Without a body it never answers. */
-async function rpcThatGives(body?: unknown, status = 200): Promise<StellarRpc> {
+async function rpcThatGives(body?: unknown, status = 200, headers = {}): Promise<StellarRpc> {
   server = createServer(async (request, response) => {
     let text = '';
     for await (const chunk of request) text += chunk;
     requests.push(JSON.parse(text));
-    if (body !== undefined) response.writeHead(status).end(JSON.stringify(body));
+    if (body !== undefined) response.writeHead(status, headers).end(JSON.stringify(body));
   });
   await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -71,6 +71,32 @@ describe('StellarRpc', () => {
   it('refuses a page with a cursor that does not sort as text', async () => {
     const rpc = await rpcThatGives({ result: { ...PAGE, cursor: '42-1' } });
     await expect(rpc.events(['C1'], { startLedger: 1 })).rejects.toThrow(/getEvents: cursor/);
+  });
+
+  it.each([
+    ['more events than a page has', { events: Array(PAGE_LIMIT + 1).fill(EVENT) }],
+    ['a value that is too long', { events: [{ ...EVENT, value: 'A'.repeat(70_000) }] }],
+    ['too many topics', { events: [{ ...EVENT, topic: Array(65).fill('AAAA') }] }],
+  ])('refuses %s', async (_, part) => {
+    const rpc = await rpcThatGives({ result: { ...PAGE, ...part } });
+    await expect(rpc.events(['C1'], { startLedger: 1 })).rejects.toThrow(/getEvents: events/);
+  });
+
+  it('stops to read an answer that is too large', async () => {
+    const rpc = await rpcThatGives({ result: 'A'.repeat(MAX_ANSWER_BYTES) });
+    await expect(rpc.health()).rejects.toThrow('RPC: the answer is too large');
+  });
+
+  it('does not follow a redirect', async () => {
+    const rpc = await rpcThatGives({ result: PAGE }, 307, { location: '/other' });
+    await expect(rpc.events(['C1'], { startLedger: 1 })).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  it('cuts a long error text', async () => {
+    const rpc = await rpcThatGives({ error: { message: 'x'.repeat(5_000) } });
+    const error = (await rpc.health().catch((e: unknown) => e)) as Error;
+    expect(error.message.length).toBeLessThan(400);
   });
 
   it('gives an error without the URL for a bad status', async () => {

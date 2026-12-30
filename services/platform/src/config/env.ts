@@ -20,7 +20,10 @@ const origin = z
   });
 
 const schema = z.object({
-  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgresql:// URL'),
+  DATABASE_URL: z
+    .string()
+    // A space is not permitted: the log removes a URL up to the first space.
+    .regex(/^postgres(ql)?:\/\/\S+$/, 'must be a postgresql:// URL without spaces'),
   STELLAR_NETWORK: optional(z.string()),
   STELLAR_RPC_URL: optional(z.url({ protocol: /^https$/ })),
   DEPLOYMENTS_DIR: optional(z.string()),

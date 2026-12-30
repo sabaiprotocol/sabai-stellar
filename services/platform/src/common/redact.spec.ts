@@ -13,6 +13,11 @@ describe('redactUrls', () => {
       '("https://a.example.com") and https://b.example.com',
     ],
     ['at postgresql://u:pa)"s@cret@db.example.com/x', 'at postgresql://db.example.com'],
+    // No sign ends a URL too early: the rest can be a key.
+    ['[https://[::1]:8000/KEY]', '[https://[::1]:8000'],
+    ['GET https://u:p)w@a.example.com/K]EY)EY', 'GET https://a.example.com'],
+    ['x_https://a.example.com/KEY', 'x_https://a.example.com'],
+    ['1https://a.example.com/KEY', '<url>'],
     ['no url here: 12:30', 'no url here: 12:30'],
     ['at run (file:///srv/app/main.js:3:5)', 'at run (file:///srv/app/main.js:3:5)'],
     [

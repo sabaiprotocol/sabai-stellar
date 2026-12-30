@@ -31,6 +31,10 @@ Run it from a full copy of this repository. The packages `@sabai/chain` and
 `@sabai/soroban` are TypeScript, and Node runs them only through the workspace
 links. A copy of `dist/` alone does not start.
 
+The Prisma CLI is a development package. Only `migrate` and the generators need it.
+On a server, run `npm prune --omit=dev` after the build. This removes the CLI and
+about 300 packages that the two processes do not use.
+
 The settings are in [.env.example](.env.example).
 
 ## The API
@@ -56,7 +60,21 @@ are generated: `npm run openapi`.
   It has its XDR in place of the fields.
 - An error is `{ "error": { "code": "...", "message": "..." } }`.
 
-The API has no rate limit of its own. Put it behind a proxy that has one.
+The API has no rate limit of its own. Put it behind a proxy that has one before
+you make it public.
+
+The `api` process needs only SELECT. On a server, give it a `DATABASE_URL` with a
+database user that has no other right.
+
+## What the service trusts
+
+The service does not trust RPC. It refuses a page that does not agree with the
+question: an event of a different contract, an event or a cursor out of the
+range, or an answer that is too large. It saves nothing of this page, writes a
+warning and tries again. `/ready` then gives 503.
+
+It cannot find an event that RPC left out. Use an RPC provider that you trust.
+The amounts in the API are not a proof: the contracts are.
 
 ## Missing ledgers
 
@@ -78,12 +96,20 @@ The indexer reads the file again each minute. With new addresses, it starts the
 next generation. The events of the old one stay in the database, and the API shows
 only the new ones. A page cursor from before the reset gives 400.
 
-If the network did not reset, and the indexer stopped by mistake, let it continue:
+If the network did not reset, and the indexer stopped by mistake, RPC gave false
+ledgers. Stop the indexer. Set the last ledger that is correct (compare with a
+block explorer), and let the indexer read again from there:
 
 ```sql
+BEGIN;
+UPDATE ledger_cursor SET cursor = NULL, last_ledger = 1234567 -- the correct ledger
+WHERE deployment_id = (SELECT id FROM deployments WHERE status = 'active');
 UPDATE event_gaps SET resolved_at = now()
 WHERE reason = 'network_reset' AND resolved_at IS NULL;
+COMMIT;
 ```
+
+An event that is already in the database is not stored a second time.
 
 The indexer reads a new deployment record only at its start or after a reset. After
 a redeploy without a reset, start it again. Before that, wait until `lag` in

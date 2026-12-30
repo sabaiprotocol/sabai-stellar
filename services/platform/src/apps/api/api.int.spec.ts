@@ -1,8 +1,10 @@
+import { inspect } from 'node:util';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ROUTES } from '../../../openapi/routes.ts';
 import { ALICE, BOB, rpcEvent, xdrOf } from '../../../test/fake-rpc.ts';
 import { catchUp, Stand } from '../../../test/stand.ts';
+import { Database } from '../../infra/database/database.ts';
 import { createHttpApp } from '../../platform/http-app.ts';
 import { ApiModule } from './api.module.ts';
 
@@ -198,6 +200,36 @@ describe('the API', () => {
     expect((await get('/v1/status')).body.indexer.state).toBe('late');
     // The history that it has stays available.
     expect((await get('/v1/events')).status).toBe(200);
+  });
+
+  it('gives the page without an event of a different contract', async () => {
+    const all = ids((await get('/v1/events')).body);
+    await stand.sql.query(
+      `INSERT INTO raw_events SELECT (jsonb_populate_record(e, jsonb_build_object(
+         'event_id', left(event_id, -1) || '9', 'contract_id', 'C-OTHER'))).*
+       FROM raw_events e WHERE event_id = '${all[0]}'`,
+    );
+    const page = await get('/v1/events');
+    await stand.sql.query("DELETE FROM raw_events WHERE contract_id = 'C-OTHER'");
+    expect(page.status).toBe(200);
+    expect(ids(page.body)).toEqual(all);
+  });
+
+  it('works with a database user that can only read', async () => {
+    const url = new URL(stand.env.databaseUrl);
+    url.searchParams.set('options', '-c default_transaction_read_only=on');
+    await stand.sql.query('UPDATE ledger_cursor SET updated_at = now()');
+    const reader = await start({ ...stand.env, databaseUrl: url.href });
+    // The setting works: this database user cannot write (SQLSTATE 25006).
+    const write = reader
+      .get(Database)
+      .client.orm.public.EventGap.where({ reason: 'rpc_retention' })
+      .updateAndCount({ resolvedAt: null });
+    expect(inspect(await write.catch((e: unknown) => e))).toContain('25006');
+    for (const path of ['/ready', '/v1/status', '/v1/events', `/v1/accounts/${BOB}/events`]) {
+      expect((await reader.inject({ url: path })).statusCode, path).toBe(200);
+    }
+    await reader.close();
   });
 
   it('is not ready after a reset, and refuses an old cursor after a new deployment', async () => {

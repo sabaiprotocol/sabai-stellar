@@ -6,23 +6,36 @@ import { ENV, type Env } from '../../config/env.ts';
 const TIMEOUT_MS = 10_000;
 /** The most events that RPC gives in one page. */
 export const PAGE_LIMIT = 1_000;
+/**
+ * The network has no limit for the number of topics, only 16 KB for the events of
+ * a transaction. These limits are far above what our contracts emit.
+ */
+const MAX_TOPICS = 64;
+const MAX_XDR = 65_536;
+/** The most bytes of one answer. A full page of the largest events is smaller. */
+export const MAX_ANSWER_BYTES = 32 * 1_024 * 1_024;
+/** The text of an RPC error goes into the log. */
+const MAX_ERROR = 300;
 
 /** `<19 digits>-<10 digits>`: the ids and the cursors sort as text. */
 const pagingId = z.string().regex(/^\d{19}-\d{10}$/);
-const ledger = z.number().int().nonnegative();
+/** A ledger has 32 bits. */
+const ledger = z.number().int().min(0).max(0xffff_ffff);
 
 const eventsPage = z.object({
-  events: z.array(
-    z.object({
-      id: pagingId,
-      ledger,
-      ledgerClosedAt: z.iso.datetime(),
-      contractId: z.string(),
-      txHash: z.string().regex(/^[0-9a-f]{64}$/),
-      topic: z.array(z.string()).default([]),
-      value: z.string(),
-    }),
-  ),
+  events: z
+    .array(
+      z.object({
+        id: pagingId,
+        ledger,
+        ledgerClosedAt: z.iso.datetime(),
+        contractId: z.string(),
+        txHash: z.string().regex(/^[0-9a-f]{64}$/),
+        topic: z.array(z.string().max(MAX_XDR)).max(MAX_TOPICS).default([]),
+        value: z.string().max(MAX_XDR),
+      }),
+    )
+    .max(PAGE_LIMIT),
   cursor: pagingId,
   latestLedger: ledger,
 });
@@ -99,6 +112,8 @@ export class StellarRpc {
     const response = await fetch(this.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
+      // The URL can hold a key, and a different host must not answer for this one.
+      redirect: 'error',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
     });
@@ -108,12 +123,12 @@ export class StellarRpc {
         result: z.unknown().optional(),
         error: z.object({ message: z.string() }).optional(),
       })
-      .parse(await response.json());
+      .parse(JSON.parse(await readText(response)));
 
     if (answer.error) {
       const range = /ledger range:\s*(\d+)\s*-\s*(\d+)/i.exec(answer.error.message);
       if (range) throw new LedgerRangeError(Number(range[1]), Number(range[2]));
-      throw new Error(`RPC ${method}: ${answer.error.message}`);
+      throw new Error(`RPC ${method}: ${answer.error.message.slice(0, MAX_ERROR)}`);
     }
     const parsed = result.safeParse(answer.result);
     if (!parsed.success) {
@@ -122,4 +137,16 @@ export class StellarRpc {
     }
     return parsed.data;
   }
+}
+
+/** The body as text. It stops as soon as the body is larger than the limit. */
+async function readText(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_ANSWER_BYTES) throw new Error('RPC: the answer is too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }

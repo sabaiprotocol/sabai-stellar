@@ -36,10 +36,9 @@ export function loggerParams(env: Pick<Env, 'logLevel'>): Params {
           );
           // Without a message, `pino` takes the one of the error, before any serializer.
           const [first, message] = args as [unknown, unknown?];
-          const hasMessage = message !== undefined || Object(first).msg !== undefined;
-          if (!hasMessage && typeof first === 'object' && first !== null) {
-            const error = 'err' in first ? first.err : first;
-            if (error instanceof Error) safe[1] = errorText(error);
+          if (message === undefined) {
+            if (first instanceof Error) safe[1] = errorText(first);
+            else if (isErrorLine(first)) safe[1] = errorText(first.err);
           }
           method.apply(this, safe as typeof args);
         },
@@ -53,4 +52,10 @@ export function loggerParams(env: Pick<Env, 'logLevel'>): Params {
       },
     },
   };
+}
+
+/** An object with an error, and without a message of its own. */
+function isErrorLine(value: unknown): value is { err: Error } {
+  const { err, msg } = Object(value);
+  return err instanceof Error && msg === undefined;
 }

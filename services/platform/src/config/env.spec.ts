@@ -47,6 +47,12 @@ describe('readEnv', () => {
     expect(read).not.toThrow(/secret/);
   });
 
+  it('refuses a database URL with a space, and does not show it', () => {
+    const read = () => readEnv({ DATABASE_URL: 'postgresql://u:p w@h/x' });
+    expect(read).toThrow(/DATABASE_URL: must be/);
+    expect(read).not.toThrow(/p w/);
+  });
+
   it('refuses a network without a deployment record', () => {
     expect(() => readEnv({ DATABASE_URL, STELLAR_NETWORK: 'mainnet' })).toThrow();
   });

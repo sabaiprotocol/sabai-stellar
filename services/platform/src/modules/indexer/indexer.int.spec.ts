@@ -138,6 +138,26 @@ describe('the indexer', () => {
     expect(await stand.cursor()).toMatchObject({ last: 1_000 });
   });
 
+  it('stores nothing of a page that does not agree with the question', async () => {
+    await stand.indexer().step();
+    const before = { ids: await stand.eventIds(), cursor: await stand.cursor() };
+    const foreign = { ...stand.contracts, assetSale: 'C-OTHER' }.assetSale;
+    const good = rpcEvent(stand.contracts.assetSale, 210, 0, xdrOf.buy(ALICE, 1n));
+    const bad = rpcEvent(foreign, 220, 0, xdrOf.buy(ALICE, 1n));
+    for (const page of [
+      { events: [good, bad], cursor: endOf(300), latestLedger: 1_000 },
+      { events: [], cursor: endOf(2_000_000_000), latestLedger: 1_000 },
+    ]) {
+      const rpc = new FakeRpc();
+      rpc.events = async () => page;
+      await expect(stand.indexer(rpc).step()).rejects.toThrow(/^RPC getEvents/);
+    }
+    expect({ ids: await stand.eventIds(), cursor: await stand.cursor() }).toEqual(before);
+    expect(await stand.gaps()).toEqual([]);
+    await catchUp(stand.indexer());
+    expect(await stand.eventIds()).toEqual(allIds());
+  });
+
   it('stores an event that it cannot decode, with its addresses', async () => {
     stand.rpc.chain = [
       rpcEvent(stand.contracts.rewards, 150, 0, xdrOf.fromTheFuture(BOB)),
