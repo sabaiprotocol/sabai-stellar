@@ -31,6 +31,14 @@ describe('the log', () => {
     expect(text).not.toContain('secret');
   });
 
+  it('keeps the message of an object that also has an error', () => {
+    const err = new Error('at https://rpc.example.com/v1/secret-key');
+    const text = logged((logger) => logger.error({ err, msg: 'no page' }));
+    expect(text.match(/"msg":/g)).toHaveLength(1);
+    expect(JSON.parse(text).msg).toBe('no page');
+    expect(text).not.toContain('secret');
+  });
+
   it('has the path of a request, without its headers and its IP address', () => {
     const text = logged((logger) =>
       logger.info({

@@ -15,6 +15,15 @@ describe('redactUrls', () => {
     ['at postgresql://u:pa)"s@cret@db.example.com/x', 'at postgresql://db.example.com'],
     ['no url here: 12:30', 'no url here: 12:30'],
     ['at run (file:///srv/app/main.js:3:5)', 'at run (file:///srv/app/main.js:3:5)'],
+    [
+      'at run (file:///srv/node_modules/@prisma/orm/main.js:3:5)',
+      'at run (file:///srv/node_modules/@prisma/orm/main.js:3:5)',
+    ],
+    ['GET https://rpc.example.com/v1/a@KEY', 'GET https://rpc.example.com'],
+    [
+      '"https://rpc.example.com/KEY","postgresql://u:pw@db.example.com/x"',
+      '"https://rpc.example.com","postgresql://db.example.com"',
+    ],
   ])('%s', (text, expected) => {
     expect(redactUrls(text)).toBe(expected);
   });
