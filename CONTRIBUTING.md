@@ -10,6 +10,7 @@ problem. See [SECURITY.md](SECURITY.md) and report the problem privately.
 | Node | 24 (24.18 or later) | `engines` in `package.json` |
 | Rust | 1.100.1, `wasm32v1-none` target | pinned by `contracts/rust-toolchain.toml`; `cd contracts && rustup toolchain install` installs it |
 | Stellar CLI | 30.0.1 | `cargo install --locked stellar-cli@30.0.1`, or the release binary |
+| PostgreSQL | 18 | only for the integration tests of `services/platform` |
 | Varial (Freighter) | current | only to use the dApp on testnet |
 
 The versions are exact on purpose. The wasm output of a contract depends on the
@@ -46,6 +47,7 @@ npx biome ci .                                 # lint and format check; npm run 
 npm run typecheck --workspace packages/chain
 npm run typecheck --workspace packages/soroban
 npm run typecheck --workspace scripts
+npm run typecheck --workspace services/platform
 npx tsc --noEmit --project web/tsconfig.json
 npm test                                       # unit tests, offline
 npm run build --workspace web
@@ -55,6 +57,26 @@ npm run build --workspace web
 `upgrade`, `admin`, `seed-demo`, `smoke-buy`, the drills and the other scripts in
 the README. These scripts read keys from `.env` (start from `.env.example`). A
 person runs them by hand. CI never runs them.
+
+### The platform service
+
+The integration tests need a PostgreSQL database. They delete all its rows. Thus
+they refuse a database whose name does not end in `_int`.
+
+```bash
+createdb sabai_stellar_int
+INT_DATABASE_URL=postgresql://user:password@localhost:5432/sabai_stellar_int \
+  npm run test:int --workspace services/platform
+npm run build --workspace services/platform
+```
+
+- After a change of `contract.prisma`, run `npm run contract` and then
+  `npm run migration -- --name <name>` in `services/platform`. Commit the results.
+  Do not edit a migration that is in `main`.
+- After a change of the API, run `npm run openapi` there. Commit
+  `docs/openapi.json` and `docs/platform-api.ts`. A test fails if they are old.
+- After a new event in a contract, regenerate the bindings. The service takes the
+  names and the fields of the events from them.
 
 ### Contract bindings
 

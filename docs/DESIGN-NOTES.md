@@ -345,17 +345,21 @@ discipline is off-chain. This contract has **no withdrawal entrypoint at all**.
 Deposited rent leaves only through the `claim` of a holder.
 
 **"Is there really no backend?"**
-There is no server, no database, no indexer and no API key. The frontend reads
+The app uses no server, no database, no indexer and no API key. The frontend reads
 contract state from a public Soroban RPC endpoint. It reads the XLM balance of
 the wallet from Horizon. It funds a test account through friendbot. All three are
 public services, and there is nothing else. That is a real constraint and not
 only a boast. The activity feed shows about the last 24 hours, because the app
 scans the events of RPC that far back in a browser. Public RPC keeps about a
-week, and nothing else remembers the events. The app says so on screen and does
-not hide it.
+week. The app says so on screen and does not hide it.
+
+The repository has a service that remembers the events: an indexer and a
+read-only API in [services/platform](../services/platform/). It holds no key and
+sends no transaction. If it stops, the app and the contracts continue to work. The
+app does not read from it yet.
 
 Production is not backend-free, and we do not claim that it should be. It adds a
-KYC provider, an indexer, a document store and fiat ramps. None of them gets
+KYC provider, the indexer, a document store and fiat ramps. None of them gets
 authority over the contracts. [ARCHITECTURE.md](ARCHITECTURE.md) sets out which
 half is which.
 
@@ -435,4 +439,4 @@ The investor does not go through verification again.
 | **Rewards, separately** | Time-weighting. A round is credited to the holder of the shares at the time of the deposit. Thus a person who bought a minute earlier gets the same payment as a person who held the shares all quarter. To weight by holding time needs checkpointed balances |
 | **Order book** | Done: the book is bounded, 64 open orders and 10 per seller. Still to do: order expiry, and paging through an indexer for a market that outgrows one call |
 | **Ramps** | SEP-24 and SEP-6 anchors, so that investors arrive with fiat, not with XLM |
-| **Data** | An indexer behind the activity feed, so that history stays longer than the RPC retention window |
+| **Data** | Done: an indexer that keeps the events longer than the RPC retention window, and a read-only API. Still to do: deploy the service, and read the activity feed of the app from it |
