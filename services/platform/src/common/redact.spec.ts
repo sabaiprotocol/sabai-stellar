@@ -18,6 +18,9 @@ describe('redactUrls', () => {
     ['GET https://u:p)w@a.example.com/K]EY)EY', 'GET https://a.example.com'],
     ['x_https://a.example.com/KEY', 'x_https://a.example.com'],
     ['1https://a.example.com/KEY', '<url>'],
+    ['file:///srv/a.js,https://a.example.com/KEY', 'file:///srv/a.js,https://a.example.com'],
+    ['https:\\/\\/a.example.com\\/KEY', 'https://a.example.com'],
+    ['postgresql:\\/\\/u:pw@a.example.com\\/x', 'postgresql://a.example.com'],
     ['no url here: 12:30', 'no url here: 12:30'],
     ['at run (file:///srv/app/main.js:3:5)', 'at run (file:///srv/app/main.js:3:5)'],
     [
@@ -32,6 +35,13 @@ describe('redactUrls', () => {
   ])('%s', (text, expected) => {
     expect(redactUrls(text)).toBe(expected);
   });
+});
+
+it('redactUrls is fast on a very long text', () => {
+  const start = performance.now();
+  redactUrls('postgres://'.repeat(100_000));
+  redactUrls('file://'.repeat(100_000));
+  expect(performance.now() - start).toBeLessThan(1_000);
 });
 
 it('errorText takes anything that was thrown', () => {

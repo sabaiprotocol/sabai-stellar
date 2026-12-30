@@ -11,8 +11,8 @@ const EVENT = {
   ledgerClosedAt: '2026-12-26T13:19:15Z',
   contractId: 'C1',
   txHash: 'ab'.repeat(32),
-  topic: ['AAAA'],
-  value: 'AAAB',
+  topic: ['AAAAAQ=='],
+  value: 'AAAAAg==',
 };
 const PAGE = { events: [EVENT], cursor: CURSOR, latestLedger: 9 };
 
@@ -56,7 +56,7 @@ describe('StellarRpc', () => {
   it('gives the XDR as text', async () => {
     const rpc = await rpcThatGives({ result: PAGE });
     const { events } = await rpc.events(['C1'], { startLedger: 1 });
-    expect(events[0]).toMatchObject({ topic: ['AAAA'], value: 'AAAB' });
+    expect(events[0]).toMatchObject({ topic: ['AAAAAQ=='], value: 'AAAAAg==' });
   });
 
   it('reads the range out of a range error', async () => {
@@ -76,7 +76,11 @@ describe('StellarRpc', () => {
   it.each([
     ['more events than a page has', { events: Array(PAGE_LIMIT + 1).fill(EVENT) }],
     ['a value that is too long', { events: [{ ...EVENT, value: 'A'.repeat(70_000) }] }],
-    ['too many topics', { events: [{ ...EVENT, topic: Array(65).fill('AAAA') }] }],
+    [
+      'topics that are too long together',
+      { events: [{ ...EVENT, topic: Array(9_000).fill('AAAAAQ==') }] },
+    ],
+    ['an empty topic', { events: [{ ...EVENT, topic: [''] }] }],
   ])('refuses %s', async (_, part) => {
     const rpc = await rpcThatGives({ result: { ...PAGE, ...part } });
     await expect(rpc.events(['C1'], { startLedger: 1 })).rejects.toThrow(/getEvents: events/);

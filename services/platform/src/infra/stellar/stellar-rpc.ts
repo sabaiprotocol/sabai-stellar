@@ -7,11 +7,11 @@ const TIMEOUT_MS = 10_000;
 /** The most events that RPC gives in one page. */
 export const PAGE_LIMIT = 1_000;
 /**
- * The network has no limit for the number of topics, only 16 KB for the events of
- * a transaction. These limits are far above what our contracts emit.
+ * The longest XDR of one event, in base64: the topics and the value together. The
+ * network permits 16 KB for all events of a transaction, thus a real event is far
+ * below. The API gives up to 200 events in one answer.
  */
-const MAX_TOPICS = 64;
-const MAX_XDR = 65_536;
+const MAX_EVENT_XDR = 65_536;
 /** The most bytes of one answer. A full page of the largest events is smaller. */
 export const MAX_ANSWER_BYTES = 32 * 1_024 * 1_024;
 /** The text of an RPC error goes into the log. */
@@ -19,21 +19,28 @@ const MAX_ERROR = 300;
 
 /** `<19 digits>-<10 digits>`: the ids and the cursors sort as text. */
 const pagingId = z.string().regex(/^\d{19}-\d{10}$/);
+/** A value in base64. The smallest one has 4 bytes, thus 8 characters. */
+const xdr = z.string().min(8);
 /** A ledger has 32 bits. */
 const ledger = z.number().int().min(0).max(0xffff_ffff);
 
 const eventsPage = z.object({
   events: z
     .array(
-      z.object({
-        id: pagingId,
-        ledger,
-        ledgerClosedAt: z.iso.datetime(),
-        contractId: z.string(),
-        txHash: z.string().regex(/^[0-9a-f]{64}$/),
-        topic: z.array(z.string().max(MAX_XDR)).max(MAX_TOPICS).default([]),
-        value: z.string().max(MAX_XDR),
-      }),
+      z
+        .object({
+          id: pagingId,
+          ledger,
+          ledgerClosedAt: z.iso.datetime(),
+          contractId: z.string(),
+          txHash: z.string().regex(/^[0-9a-f]{64}$/),
+          topic: z.array(xdr).default([]),
+          value: xdr,
+        })
+        .refine(
+          ({ topic, value }) => topic.join('').length + value.length <= MAX_EVENT_XDR,
+          'the event is too large',
+        ),
     )
     .max(PAGE_LIMIT),
   cursor: pagingId,
