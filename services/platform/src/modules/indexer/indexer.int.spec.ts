@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { ALICE, BOB, endOf, FakeRpc, rpcEvent, xdrOf } from '../../../test/fake-rpc.ts';
 import { catchUp, Stand } from '../../../test/stand.ts';
+import { PAGE_LIMIT } from '../../infra/stellar/stellar-rpc.ts';
 import { TIP_PAUSE_MS } from './indexer.service.ts';
 import { RESET_LEDGERS } from './ledger-position.ts';
 
@@ -98,6 +99,45 @@ describe('the indexer', () => {
     expect(await stand.eventIds()).toEqual(allIds());
   });
 
+  it('stores a full page of RPC in one step', async () => {
+    stand.rpc.chain = Array.from({ length: PAGE_LIMIT + 1 }, (_, i) =>
+      rpcEvent(stand.contracts.assetSale, 150, i, xdrOf.buy(ALICE, BigInt(i + 1))),
+    );
+    // A full page is not the end, also when it is at the end of the network.
+    stand.rpc.latest = 150;
+    expect(await stand.indexer().step()).toBe(0);
+    expect(await stand.eventIds()).toHaveLength(PAGE_LIMIT);
+    await catchUp(stand.indexer());
+    expect(await stand.eventIds()).toEqual(allIds());
+  });
+
+  it('loses and repeats nothing with three indexers and an RPC that breaks', async () => {
+    const { contracts } = stand;
+    const chain = Array.from({ length: 60 }, (_, i) =>
+      rpcEvent(contracts.assetSale, 110 + Math.floor(i / 7) * 90, i, xdrOf.buy(ALICE, 1n)),
+    );
+    stand.rpc.chain = chain;
+    let requests = 0;
+    const work = async (slowness: number) => {
+      const rpc = Object.assign(new FakeRpc(), { ...stand.rpc, pageLimit: 3, starts: [] });
+      rpc.before = async () => {
+        await new Promise((resolve) => setTimeout(resolve, slowness));
+        if (++requests % 5 === 0) throw new Error('RPC is down');
+      };
+      // Each step is a new process.
+      for (let i = 0; i < 40; i++)
+        await stand
+          .indexer(rpc)
+          .step()
+          .catch(() => {});
+    };
+    await Promise.all([work(1), work(3), work(7)]);
+    await catchUp(stand.indexer());
+    expect(await stand.eventIds()).toEqual(allIds());
+    expect(await stand.gaps()).toEqual([]);
+    expect(await stand.cursor()).toMatchObject({ last: 1_000 });
+  });
+
   it('stores an event that it cannot decode, with its addresses', async () => {
     stand.rpc.chain = [
       rpcEvent(stand.contracts.rewards, 150, 0, xdrOf.fromTheFuture(BOB)),
@@ -145,6 +185,13 @@ describe('a gap', () => {
     expect(await stand.eventIds()).toEqual(allIds().slice(3));
   });
 
+  it('does not exist if RPC has the network from its first ledger', async () => {
+    stand.deploy({});
+    await catchUp(stand.indexer());
+    expect(await stand.gaps()).toEqual([]);
+    expect(await stand.eventIds()).toEqual(allIds());
+  });
+
   it('is what RPC lost while the indexer did not run', async () => {
     await stand.indexer().step();
     expect(await stand.cursor()).toMatchObject({ last: 200 });
@@ -152,6 +199,25 @@ describe('a gap', () => {
     await catchUp(stand.indexer());
     expect(await stand.gaps()).toEqual([{ from: 201, to: 350, reason: 'rpc_retention' }]);
     expect(await stand.eventIds()).toEqual([...allIds().slice(0, 3), ...allIds().slice(4)]);
+  });
+
+  it('starts with the ledger that was read only in part', async () => {
+    stand.rpc.pageLimit = 2;
+    await stand.indexer().step();
+    // Two of the three events of the ledger 120 are here. The third one is lost.
+    stand.rpc.oldest = 121;
+    await catchUp(stand.indexer());
+    expect(await stand.gaps()).toEqual([{ from: 120, to: 120, reason: 'rpc_retention' }]);
+    expect(await stand.eventIds()).toEqual([...allIds().slice(0, 2), ...allIds().slice(3)]);
+  });
+
+  it('is not there if RPC still has the next ledger', async () => {
+    await stand.indexer().step();
+    expect(await stand.cursor()).toMatchObject({ last: 200 });
+    stand.rpc.oldest = 201;
+    await catchUp(stand.indexer());
+    expect(await stand.gaps()).toEqual([]);
+    expect(await stand.eventIds()).toEqual(allIds());
   });
 
   it('is full if the range moves again before the page', async () => {

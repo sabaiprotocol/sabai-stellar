@@ -98,7 +98,8 @@ not read from it yet.
 | `packages/not-installed` | an empty package in place of wallet SDKs that the app does not use | nothing |
 
 `packages/soroban` has no React, no DOM, no file access and no keys. Thus the
-dApp, the scripts and the service use the same code to read the contracts. The network and the contract addresses come in as parameters.
+dApp, the scripts and the service use the same code to read the contracts. The
+network and the contract addresses come in as parameters.
 
 In `web/src`, imports go in one direction:
 

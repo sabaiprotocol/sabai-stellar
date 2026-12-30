@@ -12,7 +12,6 @@ export interface GapRow {
   toLedger: number | null;
   reason: 'rpc_retention' | 'network_reset';
   detectedAt: Date;
-  resolvedAt: Date | null;
 }
 
 @Injectable()
@@ -23,9 +22,9 @@ export class HealthStore {
     return this.database.client.orm.public.LedgerCursor.where({ deploymentId }).first();
   }
 
-  /** The newest gaps first. */
+  /** The newest gaps first, without the ones that a person resolved. */
   async gaps(deploymentId: string): Promise<GapRow[]> {
-    return this.database.client.orm.public.EventGap.where({ deploymentId })
+    return this.database.client.orm.public.EventGap.where({ deploymentId, resolvedAt: null })
       .orderBy((gap) => gap.detectedAt.desc())
       .limit(100)
       .all();

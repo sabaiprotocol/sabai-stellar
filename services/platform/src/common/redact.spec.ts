@@ -12,6 +12,7 @@ describe('redactUrls', () => {
       '("https://a.example.com/KEY") and https://b.example.com/KEY',
       '("https://a.example.com") and https://b.example.com',
     ],
+    ['at postgresql://u:pa)"s@cret@db.example.com/x', 'at postgresql://db.example.com'],
     ['no url here: 12:30', 'no url here: 12:30'],
     ['at run (file:///srv/app/main.js:3:5)', 'at run (file:///srv/app/main.js:3:5)'],
   ])('%s', (text, expected) => {

@@ -4,7 +4,9 @@
  * `file://` paths of a stack stay.
  */
 export function redactUrls(text: string): string {
-  return text.replace(/\b(?!file:)[a-z][a-z\d+.-]*:\/\/[^\s'"<>)\]]+/gi, (raw) => {
+  // The user and the password first. A password can have any character.
+  const withoutUser = text.replace(/:\/\/\S*@/g, '://');
+  return withoutUser.replace(/\b(?!file:)[a-z][a-z\d+.-]*:\/\/[^\s'"<>)\]]+/gi, (raw) => {
     if (!URL.canParse(raw)) return '<url>';
     const { protocol, host } = new URL(raw);
     return `${protocol}//${host}`;

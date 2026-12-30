@@ -84,7 +84,9 @@ export class IndexerService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     // The deployment record does not say where the contracts start.
     const { oldestLedger } = await this.rpc.health(this.stop.signal);
-    return this.read(position, { startLedger: oldestLedger }, { from: null, to: oldestLedger - 1 });
+    // The first ledger of a network is 1. Nothing can be before it.
+    const gap = oldestLedger > 1 ? { from: null, to: oldestLedger - 1 } : null;
+    return this.read(position, { startLedger: oldestLedger }, gap);
   }
 
   private async read(position: Position, start: PageStart, gap: Gap | null): Promise<number> {

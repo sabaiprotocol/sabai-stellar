@@ -86,7 +86,8 @@ WHERE reason = 'network_reset' AND resolved_at IS NULL;
 ```
 
 The indexer reads a new deployment record only at its start or after a reset. After
-a redeploy without a reset, start it again.
+a redeploy without a reset, start it again. Before that, wait until `lag` in
+`/v1/status` is 0. The service does not read the old contracts after the restart.
 
 ## The code
 

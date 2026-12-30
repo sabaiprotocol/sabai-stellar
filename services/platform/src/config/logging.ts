@@ -1,6 +1,6 @@
 import type { Params } from 'nestjs-pino';
 import { stdSerializers } from 'pino';
-import { redactUrls } from '../common/redact.ts';
+import { errorText, redactUrls } from '../common/redact.ts';
 import type { Env } from './env.ts';
 
 /** `pino` copies the message and the stack of an error. Each can quote a URL. */
@@ -31,7 +31,15 @@ export function loggerParams(env: Pick<Env, 'logLevel'>): Params {
       },
       hooks: {
         logMethod(args, method) {
-          const safe = args.map((arg) => (typeof arg === 'string' ? redactUrls(arg) : arg));
+          const safe: unknown[] = args.map((arg) =>
+            typeof arg === 'string' ? redactUrls(arg) : arg,
+          );
+          // Without a message, `pino` takes the one of the error, before any serializer.
+          const [first, message] = args as [unknown, unknown?];
+          if (message === undefined && typeof first === 'object' && first !== null) {
+            const error = 'err' in first ? first.err : first;
+            if (error instanceof Error) safe[1] = errorText(error);
+          }
           method.apply(this, safe as typeof args);
         },
       },

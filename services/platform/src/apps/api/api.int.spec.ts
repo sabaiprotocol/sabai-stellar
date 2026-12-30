@@ -209,6 +209,13 @@ describe('the API', () => {
     expect((await get('/ready')).status).toBe(503);
     expect((await get('/v1/status')).body.indexer.state).toBe('stopped');
 
+    // A gap that a person resolved is not in the status.
+    await stand.sql.query(
+      "UPDATE event_gaps SET resolved_at = now() WHERE reason = 'network_reset'",
+    );
+    const { gaps } = (await get('/v1/status')).body;
+    expect(gaps.map((g: { reason: string }) => g.reason)).toEqual(['rpc_retention']);
+
     stand.deploy({ rewards: stand.contracts.registry, startLedger: 401 });
     await catchUp(stand.indexer());
     expect((await get('/ready')).status).toBe(200);
