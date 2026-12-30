@@ -109,7 +109,9 @@ WHERE reason = 'network_reset' AND resolved_at IS NULL;
 COMMIT;
 ```
 
-An event that is already in the database is not stored a second time.
+An event that is already in the database is not stored a second time. This SQL does
+not remove false events. If RPC gave some, delete the rows of `raw_events` after the
+correct ledger in the same transaction. The indexer reads the real ones again.
 
 The indexer reads a new deployment record only at its start or after a reset. After
 a redeploy without a reset, start it again. Before that, wait until `lag` in
