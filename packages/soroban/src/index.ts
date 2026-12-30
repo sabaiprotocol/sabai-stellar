@@ -13,6 +13,7 @@ export * from './events/activity.ts';
 export * from './events/decode.ts';
 export * from './events/filters.ts';
 export * from './events/read.ts';
+export * from './events/spec.ts';
 export * from './reads.ts';
 export * from './tx/build.ts';
 export * from './tx/codes.ts';
