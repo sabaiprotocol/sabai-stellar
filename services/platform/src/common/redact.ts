@@ -1,9 +1,10 @@
 /**
  * Cuts each URL in a text to its scheme and host. An RPC provider can put its
- * key in the path or the query, and a database URL holds a password.
+ * key in the path or the query, and a database URL holds a password. The
+ * `file://` paths of a stack stay.
  */
 export function redactUrls(text: string): string {
-  return text.replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s'"<>)\]]+/gi, (raw) => {
+  return text.replace(/\b(?!file:)[a-z][a-z\d+.-]*:\/\/[^\s'"<>)\]]+/gi, (raw) => {
     if (!URL.canParse(raw)) return '<url>';
     const { protocol, host } = new URL(raw);
     return `${protocol}//${host}`;
