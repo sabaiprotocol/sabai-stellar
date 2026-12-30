@@ -10,6 +10,9 @@ web/.next/
 web/out/
 web/next-env.d.ts
 
+# Platform service build
+services/platform/dist/
+
 # Vercel CLI link — machine-local project id and auth, not a repo setting
 .vercel/
 

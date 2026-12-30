@@ -6,6 +6,23 @@ example); 0.1.0 has no tag. The wasm hashes of the version deployed now are in
 [`deployments/testnet.json`](deployments/testnet.json), and earlier ones in that
 file's history.
 
+## Unreleased
+
+The contracts did not change.
+
+### Added
+
+- **A platform service, `services/platform`.** An indexer stores the events of
+  the five contracts in PostgreSQL, and a read-only API serves them. Public RPC
+  keeps events for about a week, and the service keeps them for longer. It holds
+  no key and sends no transaction. It is not deployed yet, and the app does not
+  use it yet. The API is described in [`docs/openapi.json`](docs/openapi.json).
+- **`describeEvent` in `packages/soroban`.** It gives the name and the fields of
+  each of the 56 events of the five contracts. It takes them from the specs in
+  the generated bindings, so there is no second list to keep up to date.
+- **An optional `startLedger` in the deployment record.** The indexer starts at
+  this ledger. The current testnet record does not have it.
+
 ## 0.2.2
 
 This version changes the web app, the scripts and the documentation. The

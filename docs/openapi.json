@@ -1,0 +1,387 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sabai platform API",
+    "version": "1",
+    "description": "A read copy of the events of the Sabai contracts on Stellar. The chain is the source of truth."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "The process is alive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Health" } }
+            }
+          },
+          "500": {
+            "description": "internal",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "getReady",
+        "summary": "The database answers, and the indexer makes progress",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Ready" } }
+            }
+          },
+          "500": {
+            "description": "internal",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "The contracts, how far the indexer is, and the ledgers that are missing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Status" } }
+            }
+          },
+          "500": {
+            "description": "internal",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "operationId": "listEvents",
+        "summary": "The events of the contracts, the newest first",
+        "parameters": [
+          {
+            "name": "contract",
+            "in": "query",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/ContractKey" }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "pattern": "^\\w{1,32}$" }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 200 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EventsPage" } }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          },
+          "500": {
+            "description": "internal",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{address}/events": {
+      "get": {
+        "operationId": "listAccountEvents",
+        "summary": "The events that name an address, the newest first",
+        "parameters": [
+          { "name": "address", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 200 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EventsPage" } }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          },
+          "500": {
+            "description": "internal",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          },
+          "503": {
+            "description": "unavailable",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": ["invalid_request", "not_found", "internal", "unavailable"]
+              },
+              "message": { "type": "string" }
+            },
+            "required": ["code", "message"]
+          }
+        },
+        "required": ["error"]
+      },
+      "ContractEvent": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/DecodedEvent" },
+          { "$ref": "#/components/schemas/RawEvent" }
+        ]
+      },
+      "ContractKey": {
+        "type": "string",
+        "enum": ["registry", "shareToken", "assetSale", "exchange", "rewards"],
+        "description": "The key of a contract in the deployment record."
+      },
+      "Contracts": {
+        "type": "object",
+        "properties": {
+          "registry": { "type": "string" },
+          "shareToken": { "type": "string" },
+          "assetSale": { "type": "string" },
+          "exchange": { "type": "string" },
+          "rewards": { "type": "string" }
+        },
+        "required": ["registry", "shareToken", "assetSale", "exchange", "rewards"]
+      },
+      "DecodedEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique in one deployment. It sorts in ledger order."
+          },
+          "ledger": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+          "closedAt": { "type": "string", "format": "date-time" },
+          "txHash": { "type": "string" },
+          "contract": { "$ref": "#/components/schemas/ContractKey" },
+          "status": { "type": "string", "const": "decoded" },
+          "name": { "type": "string" },
+          "fields": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": { "type": ["string", "number", "boolean"] },
+            "description": "The fields with the names of the contract. A 64-bit or 128-bit number is a string in the smallest units, and bytes are hex."
+          }
+        },
+        "required": ["id", "ledger", "closedAt", "txHash", "contract", "status", "name", "fields"]
+      },
+      "EventsPage": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ContractEvent" } },
+          "nextCursor": { "description": "Null on the last page.", "type": ["string", "null"] }
+        },
+        "required": ["items", "nextCursor"]
+      },
+      "Gap": {
+        "type": "object",
+        "properties": {
+          "fromLedger": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              { "type": "null" }
+            ],
+            "description": "Null if the start is not known."
+          },
+          "toLedger": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              { "type": "null" }
+            ],
+            "description": "Null while the end is not known."
+          },
+          "reason": { "type": "string", "enum": ["rpc_retention", "network_reset"] },
+          "detectedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["fromLedger", "toLedger", "reason", "detectedAt"]
+      },
+      "Health": {
+        "type": "object",
+        "properties": { "status": { "type": "string", "const": "ok" } },
+        "required": ["status"]
+      },
+      "Indexer": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["running", "late", "stopped"],
+            "description": "running: there was progress in the last 2 minutes. late: there was none. stopped: the network was reset, and the indexer waits for a new deployment."
+          },
+          "lastLedger": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              { "type": "null" }
+            ],
+            "description": "The last ledger that was read to its end."
+          },
+          "latestLedger": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              { "type": "null" }
+            ],
+            "description": "The newest ledger of the network that the indexer saw."
+          },
+          "lag": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              { "type": "null" }
+            ],
+            "description": "The ledgers between the two."
+          },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["state", "lastLedger", "latestLedger", "lag", "updatedAt"]
+      },
+      "PaymentAsset": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string" },
+          "issuer": { "type": ["string", "null"] },
+          "contractId": { "type": "string" }
+        },
+        "required": ["code", "issuer", "contractId"]
+      },
+      "RawEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique in one deployment. It sorts in ledger order."
+          },
+          "ledger": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+          "closedAt": { "type": "string", "format": "date-time" },
+          "txHash": { "type": "string" },
+          "contract": { "$ref": "#/components/schemas/ContractKey" },
+          "status": { "type": "string", "enum": ["unknown", "failed"] },
+          "name": { "type": ["string", "null"] },
+          "topicsXdr": { "type": "array", "items": { "type": "string" } },
+          "valueXdr": { "type": "string" }
+        },
+        "required": [
+          "id",
+          "ledger",
+          "closedAt",
+          "txHash",
+          "contract",
+          "status",
+          "name",
+          "topicsXdr",
+          "valueXdr"
+        ],
+        "description": "An event that this version cannot decode, as XDR."
+      },
+      "Ready": {
+        "type": "object",
+        "properties": { "status": { "type": "string", "const": "ready" } },
+        "required": ["status"]
+      },
+      "Status": {
+        "type": "object",
+        "properties": {
+          "network": { "type": "string" },
+          "generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "The number of the deployment. It grows with each new set of contracts."
+          },
+          "contracts": { "$ref": "#/components/schemas/Contracts" },
+          "paymentAsset": { "$ref": "#/components/schemas/PaymentAsset" },
+          "indexer": { "$ref": "#/components/schemas/Indexer" },
+          "gaps": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Gap" },
+            "description": "The newest 100 ranges of ledgers whose events are missing."
+          }
+        },
+        "required": ["network", "generation", "contracts", "paymentAsset", "indexer", "gaps"]
+      }
+    }
+  }
+}

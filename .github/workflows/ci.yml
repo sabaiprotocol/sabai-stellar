@@ -157,3 +157,76 @@ jobs:
           git diff --exit-code -- packages/bindings
 
       - run: npm run build --workspace web
+
+  service:
+    name: service (tsc, tests, PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # 18.7-alpine
+        image: postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: sabai_stellar_int
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    defaults:
+      run:
+        working-directory: services/platform
+    env:
+      # An empty database of this job. It is not a secret.
+      DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/sabai_stellar_int
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+        working-directory: .
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      # The contract is generated from contract.prisma. The check compares it
+      # and the hashes of the migrations with what is committed.
+      - name: The committed database contract is up to date
+        run: |
+          set -euo pipefail
+          npm run contract
+          git diff --exit-code -- .
+          node prisma.mjs migration check
+
+      # The tests apply the migrations to the empty database and verify it.
+      - name: Integration tests
+        run: npm run test:int
+        env:
+          INT_DATABASE_URL: ${{ env.DATABASE_URL }}
+
+      - run: npm run build
+
+      # The api only: the indexer would call Stellar.
+      - name: The built api starts, answers and stops
+        run: |
+          set -euo pipefail
+          node dist/apps/api/main.js &
+          pid=$!
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:3300/health
+          kill -TERM "${pid}"
+          status=0
+          wait "${pid}" || status=$?
+          echo "exit code after SIGTERM: ${status}"
+          test "${status}" -eq 0 || test "${status}" -eq 143

@@ -16,6 +16,11 @@ export interface Deployment {
   network: string;
   protocolVersion: number;
   updatedAt: string;
+  /**
+   * A ledger at or before the creation of the first contract. A reader of the
+   * events starts here. Absent from records written before this field existed.
+   */
+  startLedger?: number;
   asset: {
     name: string;
     symbol: string;

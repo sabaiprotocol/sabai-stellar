@@ -1,0 +1,109 @@
+// use prisma-8
+
+// A read copy of the contract events. The chain is the source of truth.
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+/// The indexer follows the active deployment.
+enum DeploymentStatus {
+  @@type("pg/text@1")
+  active  = "active"
+  retired = "retired"
+}
+
+/// What the decoder made of an event when the indexer stored it.
+enum DecodeStatus {
+  @@type("pg/text@1")
+  decoded = "decoded"
+  unknown = "unknown"
+  failed  = "failed"
+}
+
+/// Why events are missing between two ledgers.
+enum GapReason {
+  @@type("pg/text@1")
+  rpc_retention = "rpc_retention"
+  network_reset = "network_reset"
+}
+
+/// One set of contract addresses. A new deployment makes the next generation.
+model Deployment {
+  id           Uuid                 @id @onCreate(uuid())
+  network      String
+  generation   Int
+  /// Addresses by the keys of the deployment record.
+  contracts    Json(storage: jsonb)
+  paymentAsset Json(storage: jsonb) @map("payment_asset")
+  /// The first ledger to read. Null if the deployment record does not say.
+  startLedger  BigInt(as: number)?  @map("start_ledger")
+  status       DeploymentStatus
+  createdAt    DateTime             @default(now()) @map("created_at")
+
+  @@unique([network, generation])
+  @@index([network], where: sql`(status = 'active'::text)`, unique: true, name: "deployments_one_active")
+  @@map("deployments")
+}
+
+/// Where the indexer stopped. It changes in one transaction with the events.
+model LedgerCursor {
+  deploymentId Uuid                @id @map("deployment_id")
+  /// The paging cursor of RPC. Null before the first page.
+  cursor       String?
+  /// The last ledger that was read to its end. Null if the start is not known.
+  lastLedger   BigInt(as: number)? @map("last_ledger")
+  /// The newest ledger of the network that the indexer saw.
+  latestLedger BigInt(as: number)? @map("latest_ledger")
+  /// The time of the last progress.
+  updatedAt    DateTime            @map("updated_at")
+  deployment   Deployment          @relation(fields: [deploymentId], references: [id])
+
+  @@map("ledger_cursor")
+}
+
+/// The events as RPC gave them. Nothing changes them later.
+model RawEvent {
+  /// After a testnet reset an event id can occur again. Thus the key has two parts.
+  deploymentId Uuid               @map("deployment_id")
+  /// RPC pads the id with zeros. Thus the text order is the ledger order.
+  eventId      String             @map("event_id")
+  ledger       BigInt(as: number)
+  closedAt     DateTime           @map("closed_at")
+  contractId   String             @map("contract_id")
+  /// The first topic. Null if it is not a readable symbol.
+  name         String?
+  txHash       String             @map("tx_hash")
+  topicsXdr    String[]           @map("topics_xdr")
+  valueXdr     String             @map("value_xdr")
+  /// Every address in the topics and the data, case unchanged.
+  accounts     String[]
+  decodeStatus DecodeStatus       @map("decode_status")
+  deployment   Deployment         @relation(fields: [deploymentId], references: [id], index: false)
+
+  @@id([deploymentId, eventId])
+  @@index([deploymentId, contractId, name, eventId])
+  @@index([deploymentId, name, eventId])
+  @@index([txHash])
+  @@index([accounts], type: "gin", name: "raw_events_accounts")
+  @@map("raw_events")
+}
+
+/// Ledgers whose events RPC no longer gives.
+model EventGap {
+  id           Uuid                @id @onCreate(uuid())
+  deploymentId Uuid                @map("deployment_id")
+  /// Null if the start is not known.
+  fromLedger   BigInt(as: number)? @map("from_ledger")
+  /// Null while the end is not known, after a network reset.
+  toLedger     BigInt(as: number)? @map("to_ledger")
+  reason       GapReason
+  detectedAt   DateTime            @default(now()) @map("detected_at")
+  /// A person sets it to let the indexer continue after a wrong `network_reset`.
+  resolvedAt   DateTime?           @map("resolved_at")
+  deployment   Deployment          @relation(fields: [deploymentId], references: [id])
+
+  @@index([deploymentId], where: sql`((reason = 'network_reset'::text) AND (resolved_at IS NULL))`, unique: true, name: "event_gaps_one_open_reset")
+  @@map("event_gaps")
+}

@@ -2,7 +2,7 @@
 
 Buy a fractional share of a tokenized property, sell it back, trade it peer to
 peer, and collect rental income. The product runs end to end on **Stellar
-testnet**, with five Soroban contracts and no backend.
+testnet**, with five Soroban contracts and an app that needs no backend.
 
 [![Live demo](https://img.shields.io/badge/live%20demo-sabai--stellar.vercel.app-brightgreen)](https://sabai-stellar.vercel.app)
 [![Soroban](https://img.shields.io/badge/Soroban-protocol%2030-black)](https://developers.stellar.org/docs/build/smart-contracts/overview)
@@ -88,9 +88,13 @@ anything that it shows on
 | **Trade peer to peer** | List at your own price inside a band that the admin sets. Anyone eligible fills part or all of the order. Shares stay in contract escrow while listed. The platform takes 2% per fill. |
 | **Claim income** | The issuer deposits a round, and every holder pulls their pro-rata slice at any time. The share token reports every movement of shares to the distributor. Thus the distributor has a record of a buyer from the transfer itself. What a holder earned stays with that holder after they sell, list or move the shares. Rounds distributed before you owned the shares are not yours. |
 
-This repository contains no database, no indexer and no API server. If you delete
-the frontend, every rule still applies. This is the reason to put the rules in
+The app needs no database, no indexer and no API server. If you delete the
+frontend, every rule still applies. This is the reason to put the rules in
 contracts and not in an API.
+
+The repository also has a small service, [services/platform](services/platform/).
+It keeps a copy of the contract events for longer than public RPC does. It is read
+only and holds no key. The app does not use it yet.
 
 | | |
 | --- | --- |
@@ -530,6 +534,9 @@ npm run admin -- set-terms         # re-anchor docs/legal/03-06 after an amendme
 tree. Thus the value on the ledger is what a reader can check out, not a value
 that a person typed.
 
+The platform service is optional too. It needs PostgreSQL 18.
+[services/platform/README.md](services/platform/README.md) tells how to run it.
+
 Run the checks from the repository root:
 
 ```bash
@@ -554,6 +561,7 @@ the `demo` feature. Thus the totals that cargo prints add up to more than the 19
 | [docs/LEGAL-STRUCTURE.md](docs/LEGAL-STRUCTURE.md) | What must exist off-chain before a share means anything: the chosen structure, the jurisdictions, the exemptions, and the document anchor |
 | [docs/legal/](docs/legal/) | The reference legal pack itself: the ten documents of one deployment, with the entrypoint that enforces each operative clause |
 | [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md) | What is deliberately simplified, reviewer FAQ, roadmap to mainnet |
+| [services/platform/README.md](services/platform/README.md) | The event indexer and its API: how to run them, the settings, what to do after a testnet reset. The API is in [docs/openapi.json](docs/openapi.json) |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | How to host the dApp: why `web/` cannot be built in isolation, the Vercel settings, the two environment variables |
 | [docs/REVIEWING.md](docs/REVIEWING.md) | A ten-minute route through the code for a reviewer, and the list of known limits |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version, including the bugs that our own review found |
@@ -572,9 +580,10 @@ contracts/             Soroban contracts (Rust), 191 test functions
   rewards-distributor/   income per share, per-holder claims, kept in step by the token
 scripts/               deploy, bindings, smoke test, wasm verification (TypeScript)
 web/                   Next.js dApp: Varial (Freighter), Soroban RPC, no backend
+services/platform/     event indexer and read-only API: NestJS, PostgreSQL, optional
 packages/bindings/     generated typed clients, committed so the app builds without Rust
-packages/chain/        network profile, deployment record, payment asset and amounts, shared by web and scripts
-packages/soroban/      calls, reads, transactions and events of the five contracts, shared by web and scripts
+packages/chain/        network profile, deployment record, payment asset and amounts, shared by web, scripts and services
+packages/soroban/      calls, reads, transactions and events of the five contracts, shared by web, scripts and services
 packages/not-installed/  an empty stand-in for the wallet SDKs this app does not use
 deployments/           testnet.json: addresses, wasm hashes, roles, configuration
 docs/                  architecture, fee measurement, KYC, governance, legal structure, hosting

@@ -81,7 +81,8 @@ the rules in contracts and not in an API.
 The app shows the cost of having no backend. The activity feed covers
 approximately the last 24 hours. Public RPC keeps events for about a week. The
 app reads only one day of them, because it reads page by page from a browser.
-No other service keeps these events.
+The service in `services/platform` keeps these events for longer. The app does
+not read from it yet.
 
 ## The code in this repository
 
@@ -93,11 +94,12 @@ No other service keeps these events.
 | `packages/soroban` | contract calls, reads, transactions, events | `chain`, bindings, the Stellar SDK |
 | `web` | the dApp | `chain`, `soroban`, bindings, the Stellar SDK, Stellar Wallets Kit |
 | `scripts` | deployment, administration and testnet drills | `chain`, `soroban`, bindings, the Stellar SDK |
+| `services/platform` | the event indexer and the read-only API | `chain`, `soroban`, the Stellar SDK, NestJS, Prisma |
 | `packages/not-installed` | an empty package in place of wallet SDKs that the app does not use | nothing |
 
 `packages/soroban` has no React, no DOM, no file access and no keys. Thus the
-dApp and the scripts use the same code to build a transaction and to read its
-result. The network and the contract addresses come in as parameters.
+dApp, the scripts and the service use the same code to read the contracts. The
+network and the contract addresses come in as parameters.
 
 In `web/src`, imports go in one direction:
 
@@ -109,6 +111,9 @@ components -> hooks -> queries -> lib -> config -> packages/chain
 A page does not import from another page. The tests
 `web/src/architecture.test.ts` and `packages/soroban/test/architecture.test.ts`
 check these rules.
+
+`web`, `scripts` and `services` do not import from each other. The test
+`services/platform/src/architecture.spec.ts` checks this rule.
 
 **Wallet.** The app knows a wallet only through the interface in
 `web/src/lib/wallet/port.ts`. The adapter in `adapters/kit.ts` uses a module of
@@ -162,9 +167,9 @@ limit, not the service. See [KYC.md](KYC.md).
 
 **Indexer.** An indexer is necessary at scale. It is not optional. Public RPC
 keeps events for about a week. It has no historical queries, no aggregation and
-no filter for each user. An indexer follows the ledgers, decodes our contract
-events and writes them to Postgres. It is a **read cache of the chain and must
-never be authoritative**:
+no filter for each user. The indexer in `services/platform` follows the ledgers
+and writes our contract events to PostgreSQL. It is a **read cache of the chain
+and must never be authoritative**:
 
 > read from the chain everything the user *acts on*; read from the indexer
 > everything the user *browses*.
@@ -173,6 +178,20 @@ The balance before a signature and the order state at fill time come from the
 chain. The portfolio over time, charts, history and search come from the
 indexer. The contract always validates again at submission. Thus a stale index
 can cause inconvenience to a user, but it cannot corrupt the state.
+
+The service has two processes. `indexer` reads RPC and writes to the database.
+`api` only reads the database. These rules keep the copy complete:
+
+- The events of a page and the new cursor are saved in one transaction. Thus a
+  stop at any moment loses nothing and repeats nothing.
+- An event is stored as RPC gave it, in XDR. The API decodes it with the event
+  specs of the contracts. An event that the code does not know is stored too.
+- If RPC no longer has some ledgers, the service records the gap. The API shows
+  each gap in `/v1/status`.
+- After a testnet reset, the indexer stops and waits for a new deployment record.
+  A new set of contracts gets its own history. The old one stays.
+
+The service exists, but it is not deployed yet, and the app does not use it yet.
 
 The same applies to the order book. `orders()` returns the whole book in one
 call, and this is acceptable only in a PoC. In production, the user finds an

@@ -12,7 +12,8 @@
     "scripts",
     "packages/bindings/*",
     "packages/chain",
-    "packages/soroban"
+    "packages/soroban",
+    "services/platform"
   ],
   "scripts": {
     "lint": "biome check .",
@@ -46,9 +47,11 @@
     "axios": "^1.22.0",
     "css-what": "^8.1.0",
     "domutils": "^4.1.2",
+    "fastify": "^5.12.10",
     "postcss": "^8.5.25",
     "semver": "^7.8.6",
     "sharp": "^0.35.3",
+    "tar": "^8.2.1",
     "svg-sprite": {
       "brace-expansion": "^1.1.17"
     }
